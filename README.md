@@ -6,6 +6,14 @@ Q-QUEST is an interactive, beginner-friendly quantum computing learning environm
 
 > **Project status:** Actively developed. This README describes features present in the repository; additional ideas in the design specifications are not necessarily implemented.
 
+## Motivation
+
+Q-Quest grew out of my own experience learning quantum computing through circuits, mathematics and Qiskit. I wanted a place where learners could connect the abstract operations to visible changes in quantum states and measurement results, without needing to configure a Python environment for every experiment.
+
+The browser simulator is implemented in TypeScript; Qiskit is part of the learning and export workflow, not the execution engine in the browser.
+
+**Project website:** [Q-Quest](https://project-q-quest.vercel.app/)
+
 ## Explore the application
 
 | Route | What you'll find |
@@ -123,7 +131,7 @@ The `Prompts/` and `temp_designs/` directories contain development/design materi
 
 The research route uses Next.js server-side data fetching with revalidation, so **do not switch to a static export without checking that feature**. Vercel's Hobby plan is free for qualifying **personal, non-commercial** projects, subject to usage limits. Other use cases may need a different plan or host.
 
-No site URL is claimed here until a deployment has actually succeeded.
+The project website is linked above; deployment behavior may differ from the current repository snapshot.
 
 ## Development notes
 
