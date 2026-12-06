@@ -58,12 +58,12 @@ The simulator is educational software running in the browser, **not a connection
 | Quality checks | TypeScript, oxlint, Node.js test runner |
 | Package manager | npm (`package-lock.json`) |
 
-The repository does not currently declare a database or external authentication service in `package.json`. Browser-saved circuits remain local to that browser unless exported.
+See [package.json](package.json) for ranges and runtime and development declarations, and [package-lock.json](package-lock.json) for the complete resolved graph. For example, Next.js ^16.4.6 resolves to 16.4.6, oxlint ^1.25.0 resolves to 1.94.0, and TypeScript ^5 resolves to 5.9.3. React and React DOM are pinned directly at 19.2.8. [Circuit export](app/sandbox/circuit/circuit-export.ts) uses JSZip. The repository does not currently declare a database or external authentication service in `package.json`. Browser-saved circuits remain local to that browser unless exported.
 
 ## Getting started
 
 ### Prerequisites
-- Node.js compatible with the installed Next.js 16 release (Node.js 20.9+)
+- Node.js 22.12+ on a supported release line for the application and quality checks. The lockfile records Node >=20.9 for Next.js and ^20.19.0 or >=22.12.0 for oxlint.
 - npm
 
 ### Installation
@@ -92,7 +92,7 @@ npm run lint
 npm run test:quantum
 ```
 
-These commands are defined in `package.json`. The test command uses Node's TypeScript stripping support; use a recent compatible Node.js release. A successful build and passing tests should be verified before publishing a deployment.
+These commands are defined in [package.json](package.json). The test command uses Node’s TypeScript stripping support. Build, lint, type checks and tests were untested during this documentation review.
 
 ## Repository map
 
@@ -136,7 +136,7 @@ The project website is linked above; deployment behavior may differ from the cur
 ## Development notes
 
 - The circuit simulator is implemented in `app/sandbox/circuit/quantum.ts`; its tests live alongside it.
-- The research feed relies on the external Beyond the Bit RSS endpoint. If that source cannot be fetched, the UI falls back to a publication link.
+- The [research page](app/sandbox/research/page.tsx) reads [the Beyond the Bit RSS feed](https://beyond-the-bit.hashnode.dev/rss.xml). If it cannot fetch the feed, it links to the publication. The [root layout](app/layout.tsx) loads fonts and symbols from Google Fonts and Fontshare. See [Third-Party Notices](THIRD_PARTY_NOTICES.md) for the font families, external imagery, prototype and unused starter assets, and outstanding provenance.
 - `next.config.ts` includes image-host allowlisting for remote imagery and a local development origin.
 - Protect secrets: use environment variables for future integrations and never commit `.env` credentials.
 - The Phase 2 document under `Notes and Other Resources/` is a **design roadmap**, not a guarantee that AI tutors, cloud persistence, or every proposed export format is already available.
