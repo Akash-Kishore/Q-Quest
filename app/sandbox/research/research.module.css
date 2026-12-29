@@ -43,7 +43,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 20px;
-  padding: max(16px, env(safe-area-inset-top)) clamp(18px, 4vw, 64px) 16px;
+  padding: max(16px, env(safe-area-inset-top)) max(clamp(18px, 4vw, 64px), env(safe-area-inset-right)) 16px max(clamp(18px, 4vw, 64px), env(safe-area-inset-left));
   position: sticky;
   top: 0;
   z-index: 20;
@@ -137,7 +137,7 @@
 
 .hero {
   min-height: 72vh;
-  padding: 10vh clamp(18px, 6vw, 100px) 6vh;
+  padding: 10vh max(clamp(18px, 6vw, 100px), env(safe-area-inset-right)) 6vh max(clamp(18px, 6vw, 100px), env(safe-area-inset-left));
   display: grid;
   grid-template-columns: minmax(0, 1fr) 310px;
   gap: 48px;
@@ -253,7 +253,7 @@
 .heroAside a::after { content: 'READ'; margin-left: 14px; padding: 8px 10px; border-radius: 999px; background: #17151e; color: white; font: 700 .57rem/1 'JetBrains Mono', monospace; letter-spacing: .08em; }
 
 .feed {
-  padding: 8vh clamp(18px, 5vw, 80px) 11vh;
+  padding: 8vh max(clamp(18px, 5vw, 80px), env(safe-area-inset-right)) 11vh max(clamp(18px, 5vw, 80px), env(safe-area-inset-left));
   position: relative;
   content-visibility: auto;
   contain-intrinsic-size: auto 1000px;
@@ -311,7 +311,7 @@
 .empty { padding: 64px; text-align: center; border: 1px dashed var(--line); border-radius: 24px; background: var(--surface); }
 .empty p { font-size: 1rem; }
 .empty a { color: var(--accent-strong); }
-.footer { padding: 32px clamp(18px, 5vw, 80px) max(32px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; justify-content: space-between; color: var(--muted); font: 700 .65rem/1.3 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .1em; }
+.footer { padding: 32px max(clamp(18px, 5vw, 80px), env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(clamp(18px, 5vw, 80px), env(safe-area-inset-left)); border-top: 1px solid var(--line); display: flex; justify-content: space-between; color: var(--muted); font: 700 .65rem/1.3 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .1em; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 @keyframes pageIn { from { opacity: 0; transform: translateY(12px); } }

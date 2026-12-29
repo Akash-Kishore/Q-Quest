@@ -470,6 +470,8 @@ export default function SelectionReveal() {
       {selectedDetails && (
         <dialog
           open
+          // Lenis is stopped while this is open and would otherwise block touch and wheel scrolling here.
+          data-lenis-prevent=""
           className={styles.detailOverlay}
           data-closing={isClosing ? 'true' : undefined}
           aria-modal="true"

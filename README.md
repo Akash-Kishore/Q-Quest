@@ -52,7 +52,7 @@ The simulator is educational software running in the browser, **not a connection
 | --- | --- |
 | Application | Next.js 16 (App Router), React 19, TypeScript |
 | Styles | Tailwind CSS, CSS Modules |
-| Motion | GSAP, Framer Motion, Lenis |
+| Motion | GSAP, Lenis |
 | 3D | Three.js |
 | Quantum logic | Custom TypeScript state-vector simulation |
 | Quality checks | TypeScript, oxlint, Node.js test runner |
@@ -116,7 +116,7 @@ Images/                    # Design imagery
 Notes and Other Resources/ # Project planning and specifications
 ```
 
-The `Prompts/` and `temp_designs/` directories contain development/design material and are not required as application routes.
+The `Prompts/` directory contains development/design material and is not required as an application route.
 
 ## Deployment
 

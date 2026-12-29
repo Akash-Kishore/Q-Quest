@@ -8,10 +8,8 @@ Versions below are resolved in `package-lock.json`. The lockfile is the authorit
 
 | Component | Resolved version | Declared license / terms |
 | --- | ---: | --- |
-| `@gsap/react` | 2.1.2 | [GSAP Standard License](https://gsap.com/standard-license/) |
 | `@tailwindcss/postcss` | 4.3.3 | MIT |
 | `@types/three` | 0.185.4 | MIT |
-| `framer-motion` | 13.0.0 | MIT |
 | `gsap` | 3.15.0 | [GSAP Standard “no charge” license](https://gsap.com/standard-license/) |
 | `jszip` | 3.10.2 | MIT OR GPL-3.0-or-later; Q-Quest uses it under the MIT option |
 | `lenis` | 1.3.26 | MIT |
@@ -46,9 +44,9 @@ Do not redistribute font files or self-host them without preserving the applicab
 
 The `/sandbox/research` route retrieves titles, descriptions, categories, dates, links, and image URLs from the [Beyond the Bit](https://beyond-the-bit.hashnode.dev/) RSS feed hosted by Hashnode. That publication content and its images retain their applicable rights. Q-Quest does not claim them as proprietary project content.
 
-`components/CardStack.tsx` and several files under `Designs/` and `temp_designs/` reference Google-hosted `aida-public` images. Those assets are third-party or service-generated reference material with provenance and reuse terms not established in the repository. The component is not imported by a current application route, but the references remain in source and must not be treated as owner-created assets without further evidence.
+Several files under `Designs/` reference Google-hosted `aida-public` images. Those assets are third-party or service-generated reference material with provenance and reuse terms not established in the repository. No application route uses them, and they must not be treated as owner-created assets without further evidence.
 
-Prototype HTML under `Designs/` and `temp_designs/` also references:
+Prototype HTML under `Designs/` also references:
 
 - Google Stitch assets and generated design output;
 - the `natural-paper.png` texture from [Transparent Textures](https://www.transparenttextures.com/);
@@ -61,7 +59,6 @@ These prototype/reference materials are excluded from the proprietary claim unle
 
 - `public/images/akash-kishore-profile.jpg`: used publicly; confirm the photographer, subject consent, and usage authorization, and retain the original evidence.
 - `public/images/launchpad/*.png` and `Images/*.png`: several filenames indicate ChatGPT or Google Stitch generation/reference workflows. Retain prompts, service terms in effect on the creation date, source files, and edit history. Do not make an unqualified exclusive-ownership claim until provenance is confirmed.
-- `public/file.svg`, `public/globe.svg`, `public/next.svg`, `public/vercel.svg`, and `public/window.svg`: appear to be Next.js starter/framework assets. They are currently unused by application routes and are not claimed as original Q-Quest artwork. Next.js is MIT-licensed; names and logos may also be subject to trademark rules.
 - `app/favicon.ico`: provenance was not established during this audit and should be documented.
 
 ## Reporting an omission
