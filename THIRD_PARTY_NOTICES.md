@@ -10,6 +10,7 @@ Versions below are resolved in `package-lock.json`. The lockfile is the authorit
 | --- | ---: | --- |
 | `@tailwindcss/postcss` | 4.3.3 | MIT |
 | `@types/three` | 0.185.4 | MIT |
+| `@vercel/analytics` | 2.0.1 | MIT |
 | `gsap` | 3.15.0 | [GSAP Standard “no charge” license](https://gsap.com/standard-license/) |
 | `jszip` | 3.10.2 | MIT OR GPL-3.0-or-later; Q-Quest uses it under the MIT option |
 | `lenis` | 1.3.26 | MIT |
