@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 const PROCESS_LINES = [
@@ -23,23 +23,18 @@ export default function LoadingPage() {
   const latencyRef = useRef<HTMLSpanElement>(null);
   const coordRef = useRef<HTMLSpanElement>(null);
 
+  // Replaces this page in the history, so Back from the home page does not replay it.
+  const goHome = useCallback(() => router.replace('/home'), [router]);
+
   useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveIndex(prev => {
-        if (prev < PROCESS_LINES.length - 1) {
-          return prev + 1;
-        } else {
-          clearInterval(interval);
-          setIsDone(true);
-          setTimeout(() => {
-             router.push('/home');
-          }, 800);
-          return prev;
-        }
-      });
-    }, 600);
-    return () => clearInterval(interval);
-  }, [router]);
+    const timer = isDone
+      ? setTimeout(goHome, 800)
+      : setTimeout(() => {
+          if (activeIndex < PROCESS_LINES.length - 1) setActiveIndex(activeIndex + 1);
+          else setIsDone(true);
+        }, 600);
+    return () => clearTimeout(timer);
+  }, [activeIndex, goHome, isDone]);
 
   useEffect(() => {
     const telemetryInterval = setInterval(() => {
@@ -131,6 +126,26 @@ export default function LoadingPage() {
         .square-tr { top: 46px; right: 46px; }
         .square-bl { bottom: 46px; left: 46px; }
         .square-br { bottom: 46px; right: 46px; }
+
+        .skip-loading {
+            position: absolute;
+            left: 50%;
+            bottom: max(30px, env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            z-index: 11;
+            min-width: 88px;
+            min-height: 44px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(90, 24, 154, 0.45);
+            color: white;
+            font: 500 13px 'JetBrains Mono', monospace;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+
+        .skip-loading:hover { border-color: white; }
+        .skip-loading:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 
         .main-layout {
             display: grid;
@@ -412,6 +427,8 @@ export default function LoadingPage() {
           <div className="terminal-bracket bracket-br"></div>
           <div className="corner-square square-br"></div>
           
+          <button type="button" className="skip-loading" onClick={goHome}>Skip</button>
+
           {/* MAIN TERMINAL LAYOUT */}
           <main className="main-layout">
             {/* LEFT: PROCESS LIST (ROLLING TICKER) */}
