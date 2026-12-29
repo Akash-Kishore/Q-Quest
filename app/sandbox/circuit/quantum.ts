@@ -29,6 +29,7 @@ export type SavedCircuit = { name: string; qubits: number; columns: number; gate
 export const MAX_QUBITS = 5;
 export const MAX_COLUMNS = 16;
 export const MAX_GATES = 40;
+export const MAX_SHOTS = 100000;
 
 export type SimulationStep = {
   gate: PlacedGate;
@@ -37,6 +38,19 @@ export type SimulationStep = {
   localMatrix: Matrix | null;
   systemMatrix: Matrix | null;
   cumulativeMatrix: Matrix;
+  /** True once a mid-circuit measurement has happened, which the matrices cannot include. */
+  afterMidCircuitMeasurement: boolean;
+};
+
+export type Simulation = {
+  /** Amplitudes with mid-circuit measurements left out. This is the real state only while density is null. */
+  state: Complex[];
+  /** Set when mid-circuit measurements left a mix of outcomes that no single state vector can describe. */
+  density: Matrix | null;
+  probabilities: number[];
+  midCircuitQubits: number[];
+  steps: SimulationStep[];
+  finalMatrix: Matrix;
 };
 
 const c = (re: number, im = 0): Complex => ({ re, im });
@@ -65,6 +79,23 @@ export function blochCoordinates(state: Complex[], qubit: number) {
     x += 2 * (zero.re * one.re + zero.im * one.im);
     y += 2 * (zero.re * one.im - zero.im * one.re);
     z += magnitudeSquared(zero) - magnitudeSquared(one);
+  }
+  return { x, y, z, length: Math.min(1, Math.hypot(x, y, z)) };
+}
+
+/** The same coordinates as blochCoordinates, read from a density matrix. */
+export function densityBlochCoordinates(density: Matrix, qubit: number) {
+  const mask = density.length >> (qubit + 1);
+  if (qubit < 0 || mask < 1) throw new Error('Bloch coordinates require a valid density matrix and qubit index');
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (let index = 0; index < density.length; index += 1) {
+    if ((index & mask) !== 0) continue;
+    const other = index | mask;
+    x += 2 * density[index][other].re;
+    y -= 2 * density[index][other].im;
+    z += density[index][index].re - density[other][other].re;
   }
   return { x, y, z, length: Math.min(1, Math.hypot(x, y, z)) };
 }
@@ -257,7 +288,7 @@ export const GATES: GateDefinition[] = [
   },
   {
     id: 'measure', label: 'Measure', symbol: 'M', group: 'Utility', arity: 1,
-    description: 'Marks a qubit for measurement. Qubits are only read at the end here, not mid-circuit.', kind: 'measurement',
+    description: 'Measures a qubit as |0⟩ or |1⟩. Gates placed after it act on the collapsed qubit.', kind: 'measurement',
     matrix: () => [],
   },
   {
@@ -342,18 +373,52 @@ export function multiplyMatrices(left: Matrix, right: Matrix): Matrix {
   );
 }
 
-export function simulateCircuit(gates: PlacedGate[], qubitCount: number) {
-  const size = 2 ** qubitCount;
-  let state = Array.from({ length: size }, (_, index) => (index === 0 ? ONE : ZERO));
-  let cumulativeMatrix = identity(size);
-  const orderedGates = [...gates].sort(
+/** Gates in the order they run. Gates in one time slice never share a qubit, so their order is only for display. */
+export function inTimeOrder(gates: PlacedGate[]): PlacedGate[] {
+  return [...gates].sort(
     (a, b) => a.column - b.column || Math.min(...a.targets) - Math.min(...b.targets)
   );
-  const steps: SimulationStep[] = [];
+}
 
-  orderedGates.forEach((gate) => {
+const conjugate = (value: Complex) => c(value.re, -value.im);
+
+/** U ρ U†, built from (U M)† applied twice, which works because ρ equals its own conjugate transpose. */
+function applyMatrixToDensity(density: Matrix, localMatrix: Matrix, targets: number[], qubitCount: number): Matrix {
+  const applyAndTranspose = (matrix: Matrix) => matrix.map((_, column) =>
+    applyMatrixToState(matrix.map((row) => row[column]), localMatrix, targets, qubitCount).map(conjugate));
+  return applyAndTranspose(applyAndTranspose(density));
+}
+
+/** Measuring a qubit without looking at the result removes everything that links its |0⟩ and |1⟩ halves. */
+function measureDensity(density: Matrix, qubit: number, qubitCount: number): Matrix {
+  const mask = 1 << (qubitCount - 1 - qubit);
+  return density.map((row, rowIndex) =>
+    row.map((value, column) => (((rowIndex ^ column) & mask) === 0 ? value : ZERO)));
+}
+
+/**
+ * Runs the circuit. A measurement with nothing after it on its qubit is the final
+ * readout, so the state is shown as it is just before that. A measurement with a
+ * later gate on the same qubit is mid-circuit and collapses it: from there on the
+ * circuit is followed as a density matrix, averaged over the possible outcomes.
+ */
+export function simulateCircuit(gates: PlacedGate[], qubitCount: number): Simulation {
+  const size = 2 ** qubitCount;
+  let state = Array.from({ length: size }, (_, index) => (index === 0 ? ONE : ZERO));
+  let density: Matrix | null = null;
+  let cumulativeMatrix = identity(size);
+  const orderedGates = inTimeOrder(gates);
+  const steps: SimulationStep[] = [];
+  const midCircuitQubits = new Set<number>();
+  const lastGateColumn = new Map<number, number>();
+  for (const gate of orderedGates) {
+    if ((GATE_MAP.get(gate.gateId)?.kind ?? 'unitary') !== 'unitary') continue;
+    gate.targets.forEach((qubit) => lastGateColumn.set(qubit, gate.column));
+  }
+
+  for (const gate of orderedGates) {
     const definition = GATE_MAP.get(gate.gateId);
-    if (!definition) return;
+    if (!definition) continue;
     const isUnitary = (definition.kind ?? 'unitary') === 'unitary';
     const localMatrix = isUnitary ? definition.matrix(gate.parameter) : null;
     const systemMatrix = localMatrix
@@ -361,7 +426,17 @@ export function simulateCircuit(gates: PlacedGate[], qubitCount: number) {
       : null;
     if (localMatrix && systemMatrix) {
       state = applyMatrixToState(state, localMatrix, gate.targets, qubitCount);
+      if (density) density = applyMatrixToDensity(density, localMatrix, gate.targets, qubitCount);
       cumulativeMatrix = multiplyMatrices(systemMatrix, cumulativeMatrix);
+    }
+    if (definition.kind === 'measurement') {
+      const [qubit] = gate.targets;
+      if ((lastGateColumn.get(qubit) ?? -1) > gate.column) {
+        const amplitudes = state;
+        density ??= amplitudes.map((row) => amplitudes.map((column) => multiply(row, conjugate(column))));
+        density = measureDensity(density, qubit, qubitCount);
+        midCircuitQubits.add(qubit);
+      }
     }
     steps.push({
       gate,
@@ -370,27 +445,62 @@ export function simulateCircuit(gates: PlacedGate[], qubitCount: number) {
       localMatrix,
       systemMatrix,
       cumulativeMatrix,
+      afterMidCircuitMeasurement: midCircuitQubits.size > 0,
     });
-  });
+  }
 
-  return { state, steps, finalMatrix: cumulativeMatrix };
+  // Measuring a qubit that is already definitely |0⟩ or |1⟩ changes nothing, and
+  // then the amplitudes are still exact. The purity is 1 only in that case.
+  const purity = density?.flat().reduce((total, value) => total + magnitudeSquared(value), 0) ?? 1;
+  const mixed = purity < 1 - 1e-9 ? density : null;
+  return {
+    state,
+    density: mixed,
+    probabilities: mixed ? mixed.map((row, index) => row[index].re) : state.map(magnitudeSquared),
+    midCircuitQubits: [...midCircuitQubits].sort((a, b) => a - b),
+    steps,
+    finalMatrix: cumulativeMatrix,
+  };
+}
+
+/** Reads every qubit once per shot and counts the outcomes. */
+export function sampleCounts(probabilities: number[], shots: number, random: () => number = Math.random) {
+  const qubitCount = Math.round(Math.log2(probabilities.length));
+  const total = probabilities.reduce((sum, value) => sum + value, 0);
+  // Rounding can leave a sliver past the last outcome. It belongs to a possible outcome, not to |1…1⟩.
+  const fallback = probabilities.reduce((last, value, index) => (value > 1e-12 ? index : last), 0);
+  const counts: Record<string, number> = {};
+  for (let shot = 0; shot < shots; shot += 1) {
+    let remaining = random() * total;
+    let outcome = fallback;
+    for (let index = 0; index < probabilities.length; index += 1) {
+      remaining -= probabilities[index];
+      if (remaining < 0) { outcome = index; break; }
+    }
+    const label = outcome.toString(2).padStart(qubitCount, '0');
+    counts[label] = (counts[label] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /**
- * The simulator keeps one pure state and samples it after the last gate, so a
- * measurement never collapses anything. That gives the right outcomes unless a
- * later gate can flip the measured qubit. Gates that leave its |0⟩ and |1⟩ alone
- * (Z, phases, using it as a control) commute with the measurement and are safe.
- * Returns the qubits for which that is not the case.
+ * Runs report every qubit's final value. A real device keeps the value recorded by
+ * the measurement instead, so the two can differ when a later gate can flip the
+ * qubit. Gates that leave its |0⟩ and |1⟩ alone (Z, phases, using it as a control)
+ * cannot, and measuring it again records the new value. Returns the qubits whose
+ * final value may differ from their last recorded one.
  */
 export function qubitsChangedAfterMeasurement(gates: PlacedGate[]): number[] {
   const measured = new Set<number>();
   const changed = new Set<number>();
-  [...gates].sort((a, b) => a.column - b.column).forEach((gate) => {
+  inTimeOrder(gates).forEach((gate) => {
     const definition = GATE_MAP.get(gate.gateId);
     if (!definition || definition.kind === 'barrier') return;
     if (definition.kind === 'measurement') {
-      gate.targets.forEach((qubit) => measured.add(qubit));
+      gate.targets.forEach((qubit) => {
+        measured.add(qubit);
+        changed.delete(qubit);
+      });
       return;
     }
     if (!gate.targets.some((qubit) => measured.has(qubit))) return;
@@ -414,13 +524,20 @@ export function parseDegrees(text: string): number | null {
   return Number.isFinite(radians) ? radians : null;
 }
 
+/** Reads a whole number of shots, capped at the limit, or null while the text is not one. */
+export function parseShots(text: string): number | null {
+  const shots = Math.floor(Number(text));
+  return text.trim() && Number.isFinite(shots) && shots >= 1 ? Math.min(MAX_SHOTS, shots) : null;
+}
+
 /** Shows radians as degrees, hiding floating-point noise without rounding away typed decimals. */
 export function formatDegrees(radians: number): string {
   return String(Number(((radians * 180) / Math.PI).toPrecision(12)));
 }
 
 export function formatComplex(value: Complex, precision = 3): string {
-  const clean = (number: number) => (Math.abs(number) < 10 ** -(precision + 1) ? 0 : number);
+  // Anything that would round to zero is shown as zero, so there is no "-0".
+  const clean = (number: number) => (Math.abs(number) < 0.5 * 10 ** -precision ? 0 : number);
   const re = clean(value.re);
   const im = clean(value.im);
   if (im === 0) return re.toFixed(precision).replace(/\.0+$/, '');
@@ -470,7 +587,14 @@ export function readCircuit(value: unknown): SavedCircuit {
     name: typeof candidate.name === 'string' ? candidate.name.trim().slice(0, 64) || 'Untitled circuit' : 'Untitled circuit',
     qubits: candidate.qubits!,
     columns: candidate.columns!,
-    gates: candidate.gates,
+    // New ids, because a file can repeat one and then editing one gate would edit both.
+    gates: candidate.gates.map(({ gateId, column, targets, parameter }, index) => ({
+      id: `saved-${index}`,
+      gateId,
+      column,
+      targets: [...targets],
+      ...(parameter === undefined ? {} : { parameter }),
+    })),
   };
 }
 
@@ -503,19 +627,17 @@ export function toQasm(gates: PlacedGate[], qubitCount: number) {
     `bit[${qubitCount}] c;`,
     '',
   ];
-  [...gates]
-    .sort((a, b) => a.column - b.column || Math.min(...a.targets) - Math.min(...b.targets))
-    .forEach((gate) => {
-      const target = gate.targets.map((qubit) => `q[${qubit}]`).join(', ');
-      const parameter = gate.parameter === undefined ? '' : `(${gate.parameter.toFixed(6)})`;
-      if (gate.gateId === 'measure') {
-        lines.push(`c[${gate.targets[0]}] = measure q[${gate.targets[0]}];`);
-      } else if (gate.gateId === 'barrier') {
-        lines.push(`barrier ${target};`);
-      } else {
-        lines.push(`${gate.gateId}${parameter} ${target};`);
-      }
-    });
+  inTimeOrder(gates).forEach((gate) => {
+    const target = gate.targets.map((qubit) => `q[${qubit}]`).join(', ');
+    const parameter = gate.parameter === undefined ? '' : `(${gate.parameter.toFixed(6)})`;
+    if (gate.gateId === 'measure') {
+      lines.push(`c[${gate.targets[0]}] = measure q[${gate.targets[0]}];`);
+    } else if (gate.gateId === 'barrier') {
+      lines.push(`barrier ${target};`);
+    } else {
+      lines.push(`${gate.gateId}${parameter} ${target};`);
+    }
+  });
   return lines.join('\n');
 }
 
