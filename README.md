@@ -19,7 +19,7 @@ The browser simulator is implemented in TypeScript; Qiskit is part of the learni
 | Route | What you'll find |
 | --- | --- |
 | `/` | Cinematic landing experience |
-| `/loading` | Animated transition into the main site |
+| `/loading` | Animated transition into the main site, with a Skip button |
 | `/home` | Interactive homepage, 3D visuals, and exploration links |
 | `/sandbox/circuit` | Quantum circuit builder and simulator |
 | `/sandbox/research` | Quantum learning resources sourced from *Beyond the Bit* |
@@ -31,7 +31,7 @@ The browser simulator is implemented in TypeScript; Qiskit is part of the learni
 ### Quantum circuit playground
 - Place gates into an editable multi-qubit circuit using the gate library and canvas.
 - Explore essential, phase, rotation, controlled, interaction, and utility operations.
-- Run local state-vector simulation and sample measurement outcomes.
+- Simulate circuits locally and sample measurement outcomes, including circuits that keep using a qubit after it has been measured.
 - Inspect a selected qubit's Bloch-vector coordinates, measurement probabilities, gate matrices, and circuit evolution.
 - Generate and copy OpenQASM 3 text from a circuit.
 - Use sample circuits, the guided interface tour, and editing controls.
@@ -45,6 +45,7 @@ The simulator is educational software running in the browser, **not a connection
 - Responsive pages and a configurable theme in supported sections.
 - Research resources that retrieve recent posts from the [Beyond the Bit](https://beyond-the-bit.hashnode.dev/) RSS feed. Feed availability and external images depend on the external source.
 - An About page and links to the source repository.
+- A sitemap, `robots.txt`, and preview cards for shared links.
 
 ## Tech stack
 
@@ -54,7 +55,8 @@ The simulator is educational software running in the browser, **not a connection
 | Styles | Tailwind CSS, CSS Modules |
 | Motion | GSAP, Lenis |
 | 3D | Three.js |
-| Quantum logic | Custom TypeScript state-vector simulation |
+| Quantum logic | Custom TypeScript simulation: state vectors, and density matrices after a mid-circuit measurement |
+| Visitor statistics | Vercel Web Analytics |
 | Quality checks | TypeScript, oxlint, Node.js test runner |
 | Package manager | npm (`package-lock.json`) |
 
@@ -92,7 +94,7 @@ npm run lint
 npm run test:quantum
 ```
 
-These commands are defined in [package.json](package.json). The test command uses Node’s TypeScript stripping support. Build, lint, type checks and tests were untested during this documentation review.
+These commands are defined in [package.json](package.json). The test command uses Node’s TypeScript stripping support.
 
 ## Repository map
 
@@ -106,9 +108,14 @@ app/
       CircuitComposer.tsx  # Circuit workbench UI
       quantum.ts           # Quantum operations / simulation
       quantum.test.ts      # Simulator tests
+      circuit-export.ts    # Circuit PNG and Qiskit export
+      error.tsx            # Recovery page if the workbench fails
     research/              # Learning resource feed
   about/                   # Project / creator
-  website-resources/       # Source links
+  website-resources/       # Source, copyright and privacy
+  site.ts                  # Public address of the site
+  robots.ts, sitemap.ts    # Search engine files
+  opengraph-image.tsx      # Preview image for shared links
 components/                # Shared UI and visual components
 public/                    # Static assets
 Designs/                   # Design references
@@ -137,6 +144,7 @@ The project website is linked above; deployment behavior may differ from the cur
 
 - The circuit simulator is implemented in `app/sandbox/circuit/quantum.ts`; its tests live alongside it.
 - The [research page](app/sandbox/research/page.tsx) reads [the Beyond the Bit RSS feed](https://beyond-the-bit.hashnode.dev/rss.xml). If it cannot fetch the feed, it links to the publication. The [root layout](app/layout.tsx) loads fonts and symbols from Google Fonts and Fontshare. See [Third-Party Notices](THIRD_PARTY_NOTICES.md) for the font families, external imagery, prototype and unused starter assets, and outstanding provenance.
+- The sitemap and preview cards use the address in `app/site.ts`. Change it there if the site moves.
 - `next.config.ts` includes image-host allowlisting for remote imagery and a local development origin.
 - Protect secrets: use environment variables for future integrations and never commit `.env` credentials.
 - The Phase 2 document under `Notes and Other Resources/` is a **design roadmap**, not a guarantee that AI tutors, cloud persistence, or every proposed export format is already available.
