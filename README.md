@@ -24,7 +24,7 @@ The browser simulator is implemented in TypeScript; Qiskit is part of the learni
 | `/sandbox/circuit` | Quantum circuit builder and simulator |
 | `/sandbox/research` | Quantum learning resources sourced from *Beyond the Bit* |
 | `/about` | Project and creator information |
-| `/website-resources` | Project source, copyright, and permission information |
+| `/website-resources` | Project source, copyright, permission, and privacy information |
 
 ## Current features
 

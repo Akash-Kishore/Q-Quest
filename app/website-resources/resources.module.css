@@ -151,6 +151,8 @@
   line-height: 1.55;
 }
 
+.privacyNote { max-width: 46rem; }
+
 .legalNote strong { color: var(--ink); }
 .legalNote a { color: var(--violet); font-weight: 700; }
 

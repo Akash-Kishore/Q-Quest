@@ -5,11 +5,12 @@ import styles from './resources.module.css';
 
 export const metadata: Metadata = {
   title: 'Code & Copyright · Q-Quest',
-  description: 'Q-Quest source resources, copyright notice, and permission information.',
+  description: 'Q-Quest source resources, copyright notice, permission, and privacy information.',
 };
 
 const REPOSITORY_URL = 'https://github.com/Akash-Kishore/Q-Quest';
 const COPYRIGHT_URL = `${REPOSITORY_URL}/blob/main/COPYRIGHT.md`;
+const ANALYTICS_PRIVACY_URL = 'https://vercel.com/docs/analytics/privacy-policy';
 const CONTACT_EMAIL = 'dsce.akashkishore@gmail.com';
 
 export default function WebsiteResourcesPage() {
@@ -47,6 +48,18 @@ export default function WebsiteResourcesPage() {
         <aside id="copyright" className={styles.legalNote}>
           <strong>© 2026 Akash Kishore. Q-Quest. All rights reserved.</strong>
           <span>Permissions or infringement reports: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></span>
+        </aside>
+        <aside id="privacy" className={`${styles.legalNote} ${styles.privacyNote}`}>
+          <strong>Privacy</strong>
+          <span>
+            Q-Quest counts visits with Vercel Web Analytics. It records the page,
+            the time, the site that sent you here, your approximate location, and
+            your browser and device type. It sets no cookies and does not identify
+            you. Circuits you build stay in your browser.{' '}
+            <a href={ANALYTICS_PRIVACY_URL} target="_blank" rel="noreferrer">
+              How Vercel handles this data <span aria-hidden="true">↗</span>
+            </a>
+          </span>
         </aside>
       </section>
 
