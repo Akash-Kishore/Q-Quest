@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CircuitFormatError,
   GATES,
   GATE_MAP,
   SAMPLE_CIRCUITS,
   applyMatrixToState,
   blochCoordinates,
   expandedMatrix,
+  formatDegrees,
   identity,
   magnitudeSquared,
   multiplyMatrices,
+  parseDegrees,
+  qubitsChangedAfterMeasurement,
+  readCircuit,
   simulateCircuit,
   toQasm,
   type Complex,
@@ -254,4 +259,136 @@ test('OpenQASM output is ordered, complete, and defines non-standard gates', () 
 
   const standardOnly = toQasm([placed('h', 0, [0]), placed('cx', 1, [0, 1])], 2);
   assert.doesNotMatch(standardOnly, /gate (sxdg|iswap|rxx|ryy|rzz)/);
+});
+
+test('angles accept negatives and decimals and survive a round trip', () => {
+  assertClose(parseDegrees('-45')!, -Math.PI / 4);
+  assertClose(parseDegrees('22.5')!, Math.PI / 8);
+  assertClose(parseDegrees('-0.25')!, -Math.PI / 720);
+  assert.equal(parseDegrees('0'), 0);
+  ['', ' ', '-', '.', 'abc', '1e999', 'Infinity', 'NaN'].forEach((text) => {
+    assert.equal(parseDegrees(text), null, `"${text}" is not an angle yet`);
+  });
+  ['-45', '22.5', '0', '60', '-0.25', '33.333333', '360', '720.125'].forEach((text) => {
+    assert.equal(formatDegrees(parseDegrees(text)!), text);
+  });
+  assert.equal(formatDegrees(Math.PI / 3), '60');
+});
+
+test('measured qubits are flagged only when a later gate can flip them', () => {
+  const measure = placed('measure', 1, [0]);
+  const flagged = (...after: PlacedGate[]) => qubitsChangedAfterMeasurement([placed('h', 0, [0]), measure, ...after]);
+
+  assert.deepEqual(flagged(placed('h', 2, [0])), [0], 'H, M, H');
+  assert.deepEqual(flagged(placed('cx', 2, [1, 0])), [0], 'measured qubit is the CX target');
+  assert.deepEqual(flagged(placed('swap', 2, [0, 1])), [0], 'swap moves the measured qubit');
+  assert.deepEqual(flagged(placed('rx', 2, [0], 0.3)), [0], 'rotation');
+
+  assert.deepEqual(flagged(), [], 'measurement last');
+  assert.deepEqual(flagged(placed('h', 2, [1])), [], 'gate on another qubit');
+  assert.deepEqual(flagged(placed('cx', 2, [0, 1])), [], 'measured qubit is the control');
+  assert.deepEqual(flagged(placed('rz', 2, [0], 0.3)), [], 'phase only');
+  assert.deepEqual(flagged(placed('rx', 2, [0], 0)), [], 'zero rotation');
+  assert.deepEqual(flagged(placed('barrier', 2, [0]), placed('measure', 3, [0])), [], 'markers');
+
+  const listedOutOfOrder = [placed('h', 2, [0]), measure, placed('h', 0, [0])];
+  assert.deepEqual(qubitsChangedAfterMeasurement(listedOutOfOrder), [0], 'uses time order, not list order');
+  const both = [placed('measure', 0, [1]), placed('measure', 0, [0]), placed('x', 1, [1]), placed('x', 1, [0])];
+  assert.deepEqual(qubitsChangedAfterMeasurement(both), [0, 1]);
+});
+
+/** Outcome probabilities with every measurement collapsing its qubit, by following each branch. */
+function collapsingProbabilities(gates: PlacedGate[], qubits: number) {
+  let branches = [Array.from({ length: 2 ** qubits }, (_, index) => complex(index ? 0 : 1))];
+  [...gates].sort((a, b) => a.column - b.column).forEach((item) => {
+    if (item.gateId === 'measure') {
+      const mask = 1 << (qubits - 1 - item.targets[0]);
+      branches = branches.flatMap((state) => [0, mask].map((bit) =>
+        state.map((value, index) => ((index & mask) === bit ? value : complex(0)))));
+    } else {
+      const matrix = gate(item.gateId).matrix(item.parameter);
+      branches = branches.map((state) => applyMatrixToState(state, matrix, item.targets, qubits));
+    }
+  });
+  return branches[0].map((_, index) =>
+    branches.reduce((total, state) => total + magnitudeSquared(state[index]), 0));
+}
+
+test('circuits that are not flagged match a simulator that collapses on measurement', () => {
+  const simulated = (gates: PlacedGate[]) => simulateCircuit(gates, 3).state.map(magnitudeSquared);
+
+  const hmh = [placed('h', 0, [0]), placed('measure', 1, [0]), placed('h', 2, [0])];
+  assertClose(collapsingProbabilities(hmh, 3)[0], 0.5, 'a real H, M, H gives 50/50');
+  assertClose(simulated(hmh)[0], 1, 'this simulator does not collapse');
+
+  let seed = 7;
+  const random = (limit: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % limit;
+  };
+  const unitary = GATES.filter((definition) => (definition.kind ?? 'unitary') === 'unitary');
+  let unflagged = 0;
+  let flagged = 0;
+  for (let circuit = 0; circuit < 1500; circuit += 1) {
+    const gates = Array.from({ length: 7 }, (_, column) => {
+      if (random(4) === 0) return placed('measure', column, [random(3)]);
+      const definition = unitary[random(unitary.length)];
+      const first = random(3);
+      const targets = definition.arity === 1 ? [first] : [first, (first + 1 + random(2)) % 3];
+      return placed(definition.id, column, targets, definition.parameter ? random(628) / 100 : undefined);
+    });
+    if (!gates.some((item) => item.gateId === 'measure')) continue;
+    if (qubitsChangedAfterMeasurement(gates).length) { flagged += 1; continue; }
+    unflagged += 1;
+    const expected = collapsingProbabilities(gates, 3);
+    simulated(gates).forEach((value, index) => assertClose(value, expected[index], `circuit ${circuit}, outcome ${index}`));
+  }
+  assert.ok(unflagged > 100 && flagged > 100, `both cases are covered (${unflagged} / ${flagged})`);
+});
+
+const saved = (...gates: unknown[]) => ({ name: 'Test', qubits: 2, columns: 8, gates });
+const savedGate = (gateId: string, extra: object = {}) => ({ id: 'a', gateId, column: 0, targets: [0], ...extra });
+
+test('import rejects a missing, stray or non-numeric angle and says which gate', () => {
+  [undefined, null, '1.5', 'abc', Number.NaN, Number.POSITIVE_INFINITY, {}].forEach((parameter) => {
+    assert.throws(
+      () => readCircuit(saved(savedGate('rx', { parameter }))),
+      (error) => error instanceof CircuitFormatError && error.message === 'Rotate X in time slice 1 needs a numeric angle',
+      `rx with ${String(parameter)}`
+    );
+  });
+  assert.throws(() => readCircuit(saved(savedGate('rx'))), /needs a numeric angle/);
+  [1.5, 0, null, 'abc'].forEach((parameter) => {
+    ['h', 'measure', 'barrier'].forEach((gateId) => {
+      assert.throws(
+        () => readCircuit(saved(savedGate(gateId, { parameter }))),
+        (error) => error instanceof CircuitFormatError && error.message.endsWith('in time slice 1 does not take an angle'),
+        `${gateId} with ${String(parameter)}`
+      );
+    });
+  });
+});
+
+test('import still rejects malformed circuits', () => {
+  const bad = [
+    null, 'text', {}, { ...saved(), qubits: 1 }, { ...saved(), columns: 99 }, saved(null), saved(savedGate('nope')),
+    saved(savedGate('h', { targets: [2] })), saved(savedGate('cx')), saved(savedGate('h', { column: 8 })),
+    saved(savedGate('h'), savedGate('x', { id: 'b' })),
+  ];
+  bad.forEach((value, index) => assert.throws(() => readCircuit(value), CircuitFormatError, `case ${index}`));
+});
+
+test('every gate the playground can place survives save and import as valid OpenQASM', () => {
+  GATES.forEach((definition) => {
+    const targets = definition.arity === 1 ? [0] : [0, 1];
+    const original = saved(placed(definition.id, 0, targets, definition.defaultParameter));
+    const circuit = readCircuit(JSON.parse(JSON.stringify(original)));
+    const line = toQasm(circuit.gates, circuit.qubits).split('\n').pop()!;
+    if (definition.parameter) assert.match(line, /^\w+\(-?\d+\.\d{6}\) q\[0\]/, definition.id);
+    else assert.doesNotMatch(line, /\(/, definition.id);
+  });
+  Object.values(SAMPLE_CIRCUITS).forEach((sample) => {
+    const gates = sample.gates.map((item, index) => ({ ...item, id: String(index) }));
+    assert.equal(readCircuit({ name: ' ', qubits: sample.qubits, columns: 8, gates }).name, 'Untitled circuit');
+  });
 });

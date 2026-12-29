@@ -14,21 +14,30 @@ import AtomLogo from '@/components/AtomLogo';
 import InteractiveBrand from '@/components/InteractiveBrand';
 import ThemeToggle from '@/components/ThemeToggle';
 import styles from './circuit.module.css';
-import { circuitPng, toQiskit, type SavedCircuit } from './circuit-export';
+import { circuitPng, toQiskit } from './circuit-export';
 import {
   GATES,
   GATE_MAP,
+  MAX_COLUMNS,
+  MAX_GATES,
+  MAX_QUBITS,
   SAMPLE_CIRCUITS,
+  CircuitFormatError,
   basisLabel,
   blochCoordinates,
   formatComplex,
+  formatDegrees,
   magnitudeSquared,
+  parseDegrees,
+  qubitsChangedAfterMeasurement,
+  readCircuit,
   simulateCircuit,
   toQasm,
   type Complex,
   type GateDefinition,
   type Matrix,
   type PlacedGate,
+  type SavedCircuit,
 } from './quantum';
 
 type Circuit = { qubits: number; columns: number; gates: PlacedGate[] };
@@ -42,9 +51,6 @@ type GateTooltipState = {
 };
 
 const INITIAL_CIRCUIT: Circuit = { qubits: 2, columns: 8, gates: [] };
-const MAX_QUBITS = 5;
-const MAX_COLUMNS = 16;
-const MAX_GATES = 40;
 const GROUPS = ['Essentials', 'Phase', 'Rotations', 'Controlled', 'Interactions', 'Utility'] as const;
 const CONTROLLED_GATES = new Set(['cx', 'cz', 'cp', 'crx', 'cry', 'crz']);
 const TUTORIAL_STEPS = [
@@ -110,35 +116,34 @@ function createId() {
     : `${Date.now()}-${Math.random()}`;
 }
 
-function readCircuit(value: unknown): SavedCircuit {
-  if (!value || typeof value !== 'object') throw new Error('Invalid circuit');
-  const candidate = value as Partial<SavedCircuit>;
-  if (!Number.isInteger(candidate.qubits) || candidate.qubits! < 2 || candidate.qubits! > MAX_QUBITS ||
-      !Number.isInteger(candidate.columns) || candidate.columns! < 4 || candidate.columns! > MAX_COLUMNS ||
-      !Array.isArray(candidate.gates) || candidate.gates.length > MAX_GATES) throw new Error('Invalid circuit');
-  const occupied = new Set<string>();
-  for (const gate of candidate.gates) {
-    const definition = GATE_MAP.get(gate.gateId);
-    if (!definition || typeof gate.id !== 'string' || !Number.isInteger(gate.column) ||
-        gate.column < 0 || gate.column >= candidate.columns! ||
-        !Array.isArray(gate.targets) || gate.targets.length !== definition.arity ||
-        gate.targets.some((target) => !Number.isInteger(target) || target < 0 || target >= candidate.qubits!) ||
-        new Set(gate.targets).size !== gate.targets.length ||
-        (definition.parameter && (gate.parameter !== undefined && !Number.isFinite(gate.parameter)))) {
-      throw new Error('Invalid circuit');
-    }
-    for (const target of gate.targets) {
-      const slot = `${gate.column}:${target}`;
-      if (occupied.has(slot)) throw new Error('Invalid circuit');
-      occupied.add(slot);
-    }
-  }
-  return {
-    name: typeof candidate.name === 'string' ? candidate.name.trim().slice(0, 64) || 'Untitled circuit' : 'Untitled circuit',
-    qubits: candidate.qubits!,
-    columns: candidate.columns!,
-    gates: candidate.gates,
-  };
+/** Keeps the text as typed, so "-", "22." or an empty field survive until they become a number. */
+function AngleField({ parameter, onEdit, onEditStart }: {
+  parameter: number;
+  onEdit: (parameter: number) => void;
+  onEditStart: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className={styles.fullField}>Angle · degrees
+      <input
+        type="number"
+        step="any"
+        value={draft ?? formatDegrees(parameter)}
+        onFocus={onEditStart}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          const next = parseDegrees(event.target.value);
+          if (next !== null) onEdit(next);
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          setDraft(null);
+          onEditStart();
+        }}
+      />
+    </label>
+  );
 }
 
 function MatrixView({ matrix, label }: { matrix: Matrix; label: string }) {
@@ -237,11 +242,17 @@ export default function CircuitComposer() {
   const [matrixInfoOpen, setMatrixInfoOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const limitCloseRef = useRef<HTMLButtonElement>(null);
+  const angleEditRef = useRef<Circuit | null>(null);
 
   const simulation = useMemo(() => simulateCircuit(circuit.gates, circuit.qubits), [circuit]);
   const qasm = useMemo(() => toQasm(circuit.gates, circuit.qubits), [circuit]);
   const selectedGate = circuit.gates.find((gate) => gate.id === selectedGateId) ?? null;
   const selectedDefinition = GATE_MAP.get(selectedGate?.gateId ?? selectedTool) ?? GATES[0];
+  const measurementNote = useMemo(() => {
+    const changed = qubitsChangedAfterMeasurement(circuit.gates).map((qubit) => `q[${qubit}]`);
+    if (!changed.length) return null;
+    return `Measurement is only applied at the end here. ${changed.join(', ')} ${changed.length > 1 ? 'change' : 'changes'} after being measured, so a real device can give different results.`;
+  }, [circuit]);
   const activeStep = simulation.steps[Math.min(selectedStep, simulation.steps.length - 1)] ?? null;
 
   const showGateTooltip = useCallback((gate: GateDefinition, anchor: HTMLElement) => {
@@ -281,34 +292,41 @@ export default function CircuitComposer() {
     };
   }, []);
 
+  // Every circuit change goes through here. A half-placed pair may point at a
+  // qubit that no longer exists, and run counts describe the previous circuit.
+  const showCircuit = useCallback((next: Circuit) => {
+    setCircuit(next);
+    setPendingPair(null);
+    setCounts({});
+  }, []);
+
   const commit = useCallback((next: Circuit, message?: string) => {
     setPast((history) => [...history.slice(-39), circuit]);
-    setCircuit(next);
+    showCircuit(next);
     setFuture([]);
     setLimitError(null);
     if (message) setToast(message);
-  }, [circuit]);
+  }, [circuit, showCircuit]);
 
   const undo = useCallback(() => {
     if (!past.length) return;
     const previous = past[past.length - 1];
     setPast(past.slice(0, -1));
     setFuture([circuit, ...future].slice(0, 40));
-    setCircuit(previous);
+    showCircuit(previous);
     setSelectedGateId(null);
-    setPendingPair(null);
     setToast('Undid last edit');
-  }, [circuit, future, past]);
+  }, [circuit, future, past, showCircuit]);
 
   const redo = useCallback(() => {
     if (!future.length) return;
     const next = future[0];
     setFuture(future.slice(1));
     setPast([...past, circuit].slice(-40));
-    setCircuit(next);
+    showCircuit(next);
     setSelectedGateId(null);
     setToast('Redid edit');
-  }, [circuit, future, past]);
+  }, [circuit, future, past, showCircuit]);
 
   const removeGate = useCallback((gateId: string) => {
     commit({ ...circuit, gates: circuit.gates.filter((gate) => gate.id !== gateId) }, 'Gate removed');
@@ -448,7 +466,6 @@ export default function CircuitComposer() {
       commit({ ...circuit, gates: [...circuit.gates, gate] }, `${definition.label} connected`);
       if (circuit.gates.length + 1 === MAX_GATES) setLimitError(`Gate limit reached: a circuit can contain up to ${MAX_GATES} gates.`);
       setSelectedGateId(gate.id);
-      setPendingPair(null);
       setSelectedStep(simulation.steps.length);
       return;
     }
@@ -459,7 +476,6 @@ export default function CircuitComposer() {
     commit({ ...circuit, gates: [...circuit.gates, gate] }, `${definition.label} added`);
     if (circuit.gates.length + 1 === MAX_GATES) setLimitError(`Gate limit reached: a circuit can contain up to ${MAX_GATES} gates.`);
     setSelectedGateId(gate.id);
-    setPendingPair(null);
     setSelectedStep(simulation.steps.length);
   };
 
@@ -471,6 +487,19 @@ export default function CircuitComposer() {
       ...circuit,
       gates: circuit.gates.map((gate) => gate.id === selectedGate.id ? nextGate : gate),
     }, 'Gate updated');
+  };
+
+  // The circuit follows the angle as it is typed, but everything typed between
+  // focusing the field and leaving it (or pressing Enter) is one undo step.
+  const editAngle = (parameter: number) => {
+    if (!selectedGate || parameter === selectedGate.parameter) return;
+    const next = {
+      ...circuit,
+      gates: circuit.gates.map((gate) => gate.id === selectedGate.id ? { ...gate, parameter } : gate),
+    };
+    if (angleEditRef.current === circuit) showCircuit(next);
+    else commit(next, 'Gate updated');
+    angleEditRef.current = next;
   };
 
   const resizeQubits = (delta: number) => {
@@ -501,14 +530,12 @@ export default function CircuitComposer() {
     setSphereQubit(0);
     setSelectedGateId(null);
     setSelectedStep(0);
-    setCounts({});
   };
 
   const clearCircuit = () => {
     commit({ ...circuit, gates: [] }, 'Circuit cleared');
     setSelectedGateId(null);
     setSelectedStep(0);
-    setCounts({});
   };
 
   const saveCircuit = async () => {
@@ -550,12 +577,10 @@ export default function CircuitComposer() {
       commit({ qubits: parsed.qubits, columns: parsed.columns, gates: parsed.gates }, 'Local circuit restored');
       setCircuitName(parsed.name);
       setSelectedGateId(null);
-      setPendingPair(null);
       setSphereQubit(0);
       setSelectedStep(0);
-      setCounts({});
-    } catch {
-      setToast('Saved circuit could not be read');
+    } catch (error) {
+      setToast(error instanceof CircuitFormatError ? `Not restored: ${error.message}` : 'Saved circuit could not be read');
     }
   };
 
@@ -566,12 +591,10 @@ export default function CircuitComposer() {
       commit({ qubits: next.qubits, columns: next.columns, gates: next.gates }, 'Circuit imported');
       setCircuitName(next.name || file.name.replace(/\.json$/i, '') || 'Imported circuit');
       setSelectedGateId(null);
-      setPendingPair(null);
       setSphereQubit(0);
       setSelectedStep(0);
-      setCounts({});
-    } catch {
-      setToast('That file is not a valid Q-Quest circuit');
+    } catch (error) {
+      setToast(error instanceof CircuitFormatError ? `Not imported: ${error.message}` : 'That file is not a valid Q-Quest circuit');
     } finally {
       if (importRef.current) importRef.current.value = '';
     }
@@ -857,7 +880,7 @@ export default function CircuitComposer() {
                   </select>
                 </label>
               </div>
-              <p className={styles.analysisCopy}>Reduced single-qubit state. Hover the point for exact coordinates.</p>
+              <p className={styles.analysisCopy}>{measurementNote ?? 'Reduced single-qubit state. Hover the point for exact coordinates.'}</p>
               <BlochSphere state={simulation.state} qubit={sphereQubit} />
               <div className={styles.probabilityList}>
                 {probabilities.slice(0, 4).map((item) => (
@@ -925,9 +948,12 @@ export default function CircuitComposer() {
                 </label>
               ))}
               {selectedDefinition.parameter && (
-                <label className={styles.fullField}>Angle · degrees
-                  <input type="number" value={Math.round(((selectedGate.parameter ?? 0) * 180) / Math.PI)} onChange={(event) => updateSelectedGate({ parameter: (Number(event.target.value) * Math.PI) / 180 })} />
-                </label>
+                <AngleField
+                  key={selectedGate.id}
+                  parameter={selectedGate.parameter ?? 0}
+                  onEdit={editAngle}
+                  onEditStart={() => { angleEditRef.current = null; }}
+                />
               )}
               <button type="button" className={styles.deleteGate} onClick={() => removeGate(selectedGate.id)}>Delete operation</button>
             </div>
@@ -954,6 +980,7 @@ export default function CircuitComposer() {
                     <label>Shots<input type="number" min="1" max="100000" value={shots} onChange={(event) => setShots(Math.max(1, Math.min(100000, Number(event.target.value))))} /></label>
                     <button type="button" onClick={runShots}>Run again</button>
                   </div>
+                  {measurementNote && <p className={styles.analysisCopy}>{measurementNote}</p>}
                   {Object.keys(counts).length ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([outcome, count]) => (
                     <div className={styles.countRow} key={outcome}>
                       <code>|{outcome}⟩</code><div><i style={{ width: `${(count / shots) * 100}%` }} /></div><strong>{count}</strong>

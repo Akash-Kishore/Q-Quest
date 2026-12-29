@@ -24,6 +24,12 @@ export type PlacedGate = {
   parameter?: number;
 };
 
+export type SavedCircuit = { name: string; qubits: number; columns: number; gates: PlacedGate[] };
+
+export const MAX_QUBITS = 5;
+export const MAX_COLUMNS = 16;
+export const MAX_GATES = 40;
+
 export type SimulationStep = {
   gate: PlacedGate;
   definition: GateDefinition;
@@ -251,7 +257,7 @@ export const GATES: GateDefinition[] = [
   },
   {
     id: 'measure', label: 'Measure', symbol: 'M', group: 'Utility', arity: 1,
-    description: 'Marks a qubit for computational-basis measurement.', kind: 'measurement',
+    description: 'Marks a qubit for measurement. Qubits are only read at the end here, not mid-circuit.', kind: 'measurement',
     matrix: () => [],
   },
   {
@@ -370,6 +376,49 @@ export function simulateCircuit(gates: PlacedGate[], qubitCount: number) {
   return { state, steps, finalMatrix: cumulativeMatrix };
 }
 
+/**
+ * The simulator keeps one pure state and samples it after the last gate, so a
+ * measurement never collapses anything. That gives the right outcomes unless a
+ * later gate can flip the measured qubit. Gates that leave its |0⟩ and |1⟩ alone
+ * (Z, phases, using it as a control) commute with the measurement and are safe.
+ * Returns the qubits for which that is not the case.
+ */
+export function qubitsChangedAfterMeasurement(gates: PlacedGate[]): number[] {
+  const measured = new Set<number>();
+  const changed = new Set<number>();
+  [...gates].sort((a, b) => a.column - b.column).forEach((gate) => {
+    const definition = GATE_MAP.get(gate.gateId);
+    if (!definition || definition.kind === 'barrier') return;
+    if (definition.kind === 'measurement') {
+      gate.targets.forEach((qubit) => measured.add(qubit));
+      return;
+    }
+    if (!gate.targets.some((qubit) => measured.has(qubit))) return;
+    const matrix = definition.matrix(gate.parameter);
+    gate.targets.forEach((qubit, targetIndex) => {
+      if (!measured.has(qubit)) return;
+      const bit = 1 << (gate.targets.length - 1 - targetIndex);
+      const flips = matrix.some((row, rowIndex) => row.some(
+        (value, columnIndex) => ((rowIndex ^ columnIndex) & bit) !== 0 && magnitudeSquared(value) > 1e-12
+      ));
+      if (flips) changed.add(qubit);
+    });
+  });
+  return [...changed].sort((a, b) => a - b);
+}
+
+/** Reads an angle typed in degrees. Returns radians, or null while the text is not a finite number. */
+export function parseDegrees(text: string): number | null {
+  if (!text.trim()) return null;
+  const radians = (Number(text) * Math.PI) / 180;
+  return Number.isFinite(radians) ? radians : null;
+}
+
+/** Shows radians as degrees, hiding floating-point noise without rounding away typed decimals. */
+export function formatDegrees(radians: number): string {
+  return String(Number(((radians * 180) / Math.PI).toPrecision(12)));
+}
+
 export function formatComplex(value: Complex, precision = 3): string {
   const clean = (number: number) => (Math.abs(number) < 10 ** -(precision + 1) ? 0 : number);
   const re = clean(value.re);
@@ -382,6 +431,47 @@ export function formatComplex(value: Complex, precision = 3): string {
 
 export function basisLabel(index: number, qubitCount: number) {
   return `|${index.toString(2).padStart(qubitCount, '0')}⟩`;
+}
+
+/** Thrown by readCircuit. Its message is written to be shown to the user. */
+export class CircuitFormatError extends Error {}
+
+export function readCircuit(value: unknown): SavedCircuit {
+  const invalid = () => new CircuitFormatError('That is not a valid Q-Quest circuit');
+  if (!value || typeof value !== 'object') throw invalid();
+  const candidate = value as Partial<SavedCircuit>;
+  if (!Number.isInteger(candidate.qubits) || candidate.qubits! < 2 || candidate.qubits! > MAX_QUBITS ||
+      !Number.isInteger(candidate.columns) || candidate.columns! < 4 || candidate.columns! > MAX_COLUMNS ||
+      !Array.isArray(candidate.gates) || candidate.gates.length > MAX_GATES) throw invalid();
+  const occupied = new Set<string>();
+  for (const gate of candidate.gates) {
+    const definition = GATE_MAP.get(gate?.gateId);
+    if (!definition || typeof gate.id !== 'string' || !Number.isInteger(gate.column) ||
+        gate.column < 0 || gate.column >= candidate.columns! ||
+        !Array.isArray(gate.targets) || gate.targets.length !== definition.arity ||
+        gate.targets.some((target) => !Number.isInteger(target) || target < 0 || target >= candidate.qubits!) ||
+        new Set(gate.targets).size !== gate.targets.length) {
+      throw invalid();
+    }
+    const place = `${definition.label} in time slice ${gate.column + 1}`;
+    if (definition.parameter && !Number.isFinite(gate.parameter)) {
+      throw new CircuitFormatError(`${place} needs a numeric angle`);
+    }
+    if (!definition.parameter && gate.parameter !== undefined) {
+      throw new CircuitFormatError(`${place} does not take an angle`);
+    }
+    for (const target of gate.targets) {
+      const slot = `${gate.column}:${target}`;
+      if (occupied.has(slot)) throw invalid();
+      occupied.add(slot);
+    }
+  }
+  return {
+    name: typeof candidate.name === 'string' ? candidate.name.trim().slice(0, 64) || 'Untitled circuit' : 'Untitled circuit',
+    qubits: candidate.qubits!,
+    columns: candidate.columns!,
+    gates: candidate.gates,
+  };
 }
 
 export function toQasm(gates: PlacedGate[], qubitCount: number) {
