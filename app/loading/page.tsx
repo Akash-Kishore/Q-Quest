@@ -268,6 +268,21 @@ export default function LoadingPage() {
             animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
 
+        /* Three equal columns are too narrow for the status lines at this width. */
+        @media (min-width: 901px) and (max-width: 1360px) {
+            .main-layout {
+                grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+                gap: 32px;
+            }
+
+            #process-list-container { font-size: clamp(12px, 1.15vw, 16px); }
+
+            #loading-status {
+                font-size: clamp(20px, 1.9vw, 30px);
+                letter-spacing: 0.45em;
+            }
+        }
+
         @media (max-width: 900px) {
             .main-layout {
                 grid-template-columns: minmax(0, 1fr);
@@ -279,7 +294,6 @@ export default function LoadingPage() {
 
             #process-list-container {
                 width: 100%;
-                height: 192px;
                 font-size: clamp(0.65rem, 2.5vw, 0.875rem);
             }
 
@@ -324,7 +338,7 @@ export default function LoadingPage() {
             }
 
             #process-list-container {
-                height: 192px;
+                height: 144px;
                 font-size: 0.625rem;
             }
 
@@ -354,6 +368,21 @@ export default function LoadingPage() {
             .telemetry-p {
                 display: block;
                 line-height: 1.35;
+            }
+        }
+
+        @media (orientation: landscape) and (max-height: 600px) and (max-width: 860px) {
+            .main-layout {
+                padding-inline: max(1.5rem, env(safe-area-inset-left)) max(1.5rem, env(safe-area-inset-right));
+                gap: 1rem;
+            }
+            #process-list-container {
+                font-size: 0.5625rem;
+                letter-spacing: 0.04em;
+            }
+            #loading-status {
+                font-size: 0.9rem;
+                letter-spacing: 0.25em;
             }
         }
 

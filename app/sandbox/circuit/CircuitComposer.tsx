@@ -682,7 +682,12 @@ export default function CircuitComposer() {
           <ThemeToggle className={styles.themeToggle} />
           <button type="button" onClick={undo} disabled={!past.length} aria-label="Undo">↶</button>
           <button type="button" onClick={redo} disabled={!future.length} aria-label="Redo">↷</button>
-          <button type="button" onClick={loadSavedCircuit}>Restore</button>
+          <button type="button" className={styles.restoreButton} onClick={loadSavedCircuit}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" />
+            </svg>
+            <span>Restore</span>
+          </button>
           <button type="button" className={styles.saveButton} onClick={saveCircuit} disabled={saving}>{saving ? 'Creating ZIP…' : 'Save ZIP'}</button>
         </div>
       </header>

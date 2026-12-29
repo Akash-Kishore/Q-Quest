@@ -15,10 +15,8 @@
     "test:quantum": "node --experimental-strip-types --test app/sandbox/circuit/quantum.test.ts"
   },
   "dependencies": {
-    "@gsap/react": "^2.1.2",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/three": "^0.185.4",
-    "framer-motion": "^13.0.0",
     "gsap": "^3.15.0",
     "jszip": "^3.10.2",
     "lenis": "^1.3.26",

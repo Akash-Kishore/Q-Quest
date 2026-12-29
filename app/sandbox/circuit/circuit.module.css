@@ -77,7 +77,7 @@
   grid-template-columns: 270px max-content minmax(180px, 1fr) auto;
   align-items: center;
   gap: 18px;
-  padding: max(14px, env(safe-area-inset-top)) 22px 14px;
+  padding: max(14px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 14px max(22px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-strong) 84%, transparent);
   backdrop-filter: blur(28px) saturate(1.4);
@@ -244,6 +244,7 @@
 .tutorialButton,
 .themeToggle { display: inline-flex; align-items: center; gap: 7px; }
 .tutorialButton > span:first-child { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: white; }
+.restoreButton svg { display: none; width: 16px; height: 16px; }
 .tutorialEntry { position: relative; display: flex; }
 .tutorialNotice {
   --notice-bg: #1c1725;
@@ -361,8 +362,8 @@
   scrollbar-width: thin;
 }
 
-.toolbox { border-right: 1px solid var(--line); }
-.inspector { border-left: 1px solid var(--line); }
+.toolbox { border-right: 1px solid var(--line); padding-left: max(20px, env(safe-area-inset-left)); }
+.inspector { border-left: 1px solid var(--line); padding-right: max(20px, env(safe-area-inset-right)); }
 .panelHeading { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 18px; }
 .panelHeading h2 { font-size: 1.15rem; margin: 6px 0 0; letter-spacing: -.04em; }
 
@@ -415,7 +416,7 @@
 }
 
 .gateGlyph { font: 850 1.15rem/1 'JetBrains Mono', ui-monospace, monospace; }
-.gateTool small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .66rem; font-weight: 750; }
+.gateTool small { max-width: 100%; font-size: .66rem; font-weight: 750; text-align: center; }
 .gateTooltip {
   position: fixed;
   z-index: 2200;
@@ -885,20 +886,19 @@
 }
 
 @media (max-width: 1420px) {
-  .topbar { grid-template-columns: 235px max-content minmax(170px, 1fr) auto; }
+  .topbar { grid-template-columns: minmax(130px, 235px) max-content minmax(140px, 1fr) auto; }
   .tutorialHint { max-width: 110px; }
   .workspace { grid-template-columns: 235px minmax(600px, 1fr) 335px; }
   .analysisDeck { grid-template-columns: 1fr; }
   .gateGrid { grid-template-columns: 1fr 1fr; }
-  .topActions > button:nth-last-child(2) { display: none; }
 }
 
 @media (max-width: 1180px) {
-  .topbar { grid-template-columns: 210px max-content minmax(140px, 1fr) auto; }
+  .topbar { grid-template-columns: minmax(130px, 210px) max-content minmax(110px, 1fr) auto; }
   .tutorialHint { display: none; }
   .savedDot { display: none; }
   .workspace { grid-template-columns: 235px minmax(0, 1fr); }
-  .inspector { position: relative; top: auto; max-height: none; grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; }
+  .inspector { position: relative; top: auto; max-height: none; grid-column: 1 / -1; padding-left: max(20px, env(safe-area-inset-left)); border-left: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; }
   .inspector .panelHeading,
   .inspector .gateIdentity,
   .inspector .editorGrid,
@@ -906,37 +906,43 @@
   .executionStudio { grid-column: 2; grid-row: 1 / 5; padding: 0 0 0 18px; border-top: 0; border-left: 1px solid var(--line); }
 }
 
+@media (max-width: 1000px) {
+  .topActions .themeToggle span:last-child,
+  .topActions .tutorialButton span:last-child { display: none; }
+  .composer { padding-right: max(clamp(18px, 2.5vw, 42px), env(safe-area-inset-right)); }
+}
+
 @media (max-width: 900px) {
-  .topbar { grid-template-columns: auto minmax(110px, 1fr) auto; }
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
   .workbenchMeta { display: none; }
   .projectTitle { display: flex; justify-self: center; }
+  .projectTitle { max-width: 100%; }
   .projectTitle input,
-  .nameButton { max-width: min(28vw, 210px); }
-  .topActions { justify-content: flex-end; }
-  .topActions .themeToggle span:last-child,
-  .topActions .tutorialButton span:last-child,
-  .topActions .saveButton,
-  .topActions > button:nth-last-child(3) { display: none; }
+  .nameButton { max-width: min(100%, 210px); }
+  .topActions { justify-content: flex-end; gap: 6px; }
   .workspace { display: block; }
-  .toolbox { position: relative; top: auto; max-height: min(72dvh, 720px); border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 16px; overflow-x: hidden; overflow-y: auto; }
+  .toolbox { position: relative; top: auto; max-height: min(72dvh, 720px); border-right: 0; border-bottom: 1px solid var(--line); padding: 20px max(16px, env(safe-area-inset-right)) 20px max(16px, env(safe-area-inset-left)); overflow-x: hidden; overflow-y: auto; }
   .gateGroups { display: grid; gap: 19px; overflow: visible; padding: 8px 0 12px; scroll-snap-type: none; }
   .gateGroup { width: 100%; }
-  .composer { padding: 28px 14px 44px; }
+  .composer { padding: 28px max(14px, env(safe-area-inset-right)) 44px max(14px, env(safe-area-inset-left)); }
   .composerIntro h1 { font-size: clamp(2.5rem, 10vw, 4.4rem); }
   .analysisDeck { grid-template-columns: 1fr; }
-  .inspector { display: block; padding: 24px 16px; }
+  .inspector { display: block; padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left)); }
   .executionStudio { border-left: 0; border-top: 1px solid var(--line); padding: 18px 0 0; }
 }
 
 @media (max-width: 640px) {
-  .topbar { min-height: 72px; padding-inline: 12px; }
+  .topbar { min-height: 72px; gap: 8px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .topActions { gap: 5px; }
+  .tutorialNotice { right: -200px; }
+  .tutorialNotice::before { right: 212px; }
   .brand > span:last-child { display: none; }
   .brandMark { width: 38px; height: 38px; }
   .composerIntro { display: grid; align-items: start; }
   .samplePicker { width: 100%; }
   .circuitToolbar { flex-wrap: wrap; }
   .toolbarStatus { order: 3; width: 100%; padding: 4px; }
-  .toolbarButtons button:not(.dangerButton) { display: none; }
+  .toolbarButtons button { padding-inline: 9px; }
   .circuitCanvas { --cell: 84px; --label: 100px; }
   .controlLine { --cell: 84px; --label: 100px; }
   .composerFooter { align-items: flex-start; flex-direction: column; }
@@ -952,6 +958,53 @@
   .tutorialActions > div { display: grid; grid-template-columns: 1fr 1fr; }
   .guideGrid { grid-template-columns: 1fr; }
   .guideFormula { align-items: flex-start; flex-direction: column; }
+  .matrixGuide > .kicker { display: block; padding-right: 44px; }
+}
+
+/* Phones: Restore becomes an icon. Save ZIP is left to the Download ZIP button under the circuit. */
+@media (max-width: 480px) {
+  .topActions { gap: 4px; }
+  .topActions > button,
+  .topActions .tutorialButton { width: 36px; display: grid; place-items: center; padding: 0; }
+  .topActions .saveButton,
+  .restoreButton span { display: none; }
+  .restoreButton svg { display: block; }
+  .tutorialNotice { right: -160px; }
+  .tutorialNotice::before { right: 172px; }
+  .segmented button { width: 34px; }
+  .segmented span { min-width: 72px; padding: 0 4px; }
+  .circuitToolbar { gap: 10px 8px; }
+}
+
+@media (max-width: 350px) {
+  .topActions > button,
+  .topActions .tutorialButton { width: 32px; }
+  .brandMark { width: 34px; height: 34px; }
+  .tutorialNotice { right: -140px; }
+  .tutorialNotice::before { right: 150px; }
+}
+
+@media (max-width: 300px) {
+  .topActions { gap: 3px; }
+  .topActions > button,
+  .topActions .tutorialButton { width: 28px; }
+  .tutorialNotice { right: -124px; }
+  .tutorialNotice::before { right: 132px; }
+}
+
+@media (pointer: coarse) {
+  /* iOS zooms the page into any focused field whose text is under 16px. */
+  .shell input,
+  .shell select { font-size: 16px; }
+  .samplePicker { min-width: 215px; }
+  .nameButton span { display: none; }
+
+  /* A larger touch area with no change to how these look. */
+  .topActions .tutorialNoticeDismiss,
+  .codeView button { position: relative; }
+  .tutorialNoticeDismiss::after,
+  .codeView button::after { content: ''; position: absolute; inset: -9px; }
+  .statePoint::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

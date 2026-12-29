@@ -16,7 +16,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 2rem;
-  padding: 1rem clamp(1.25rem, 4vw, 4.5rem);
+  padding: 1rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-right)) 1rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
 }
 
@@ -61,6 +61,7 @@
 
 .navLinks { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2.75rem); }
 .navLinks a {
+  padding-block: 0.6rem;
   color: inherit;
   font-weight: 700;
   text-decoration: none;
@@ -78,7 +79,7 @@
   gap: clamp(2.5rem, 5vw, 6rem);
   align-items: center;
   overflow: hidden;
-  padding: clamp(3.5rem, 7vw, 7rem) clamp(1.5rem, 4vw, 5rem);
+  padding: clamp(3.5rem, 7vw, 7rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-right)) clamp(3.5rem, 7vw, 7rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
@@ -156,6 +157,8 @@
 .siteIntroScroll {
   grid-column: 1 / -1;
   justify-self: end;
+  margin-block: -0.6rem;
+  padding-block: 0.6rem;
   color: var(--violet);
   text-decoration: none;
 }
@@ -184,7 +187,7 @@
   grid-template-columns: minmax(32rem, 1.35fr) minmax(18rem, 0.85fr);
   gap: clamp(3rem, 6vw, 7rem);
   align-items: stretch;
-  padding: clamp(4.5rem, 8vw, 8rem) clamp(1.5rem, 4vw, 5rem);
+  padding: clamp(4.5rem, 8vw, 8rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-right)) clamp(4.5rem, 8vw, 8rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-left));
   background: #e8e1eb;
 }
 
@@ -322,7 +325,7 @@
   display: grid;
   grid-template-columns: minmax(20rem, 1fr) minmax(34rem, 1.2fr);
   gap: clamp(3rem, 6vw, 7rem);
-  padding: clamp(4rem, 6.5vw, 6.5rem) clamp(1.5rem, 4vw, 5rem);
+  padding: clamp(4rem, 6.5vw, 6.5rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-right)) clamp(4rem, 6.5vw, 6.5rem) max(clamp(1.5rem, 4vw, 5rem), env(safe-area-inset-left));
   background: var(--paper);
 }
 
@@ -500,8 +503,13 @@
 .finale p { margin: 2rem 0; color: rgba(255,255,255,0.62); font-size: 1.1rem; }
 .finale a:hover { color: #110c14; background: #fff; transform: translateY(-3px); }
 
-.footer { display: grid; grid-template-columns: 1fr auto auto; gap: 2rem; align-items: end; padding: 2rem clamp(1.25rem, 4vw, 4.5rem); color: rgba(255,255,255,0.58); background: #0c080e; border-top: 1px solid rgba(255,255,255,0.14); font: 600 0.68rem/1.4 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.footer { display: grid; grid-template-columns: 1fr auto auto; gap: 2rem; align-items: end; padding: 2rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-right)) 2rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-left)); color: rgba(255,255,255,0.58); background: #0c080e; border-top: 1px solid rgba(255,255,255,0.14); font: 600 0.68rem/1.4 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; }
 .footer strong { color: #fff; font: 800 1.8rem/1 'Cabinet Grotesk', sans-serif; text-transform: none; letter-spacing: -0.02em; }
+
+/* The two columns' minimum widths add up to more than the page just above the 900px breakpoint. */
+@media (max-width: 1000px) {
+  .education { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+}
 
 @media (max-width: 900px) {
   .navLinks a:nth-child(n + 3) { display: none; }
@@ -528,7 +536,7 @@
   .brandLabel { display: none; }
   .navLinks { gap: 1rem; font-size: 0.82rem; }
   .siteIntro { min-height: calc(100svh - 5rem); padding-block: 3.5rem; }
-  .siteIntro h1 { font-size: clamp(3.7rem, 17vw, 5.6rem); }
+  .siteIntro h1 { font-size: clamp(min(3.7rem, 18.5vw), 17vw, 5.6rem); }
   .siteIntroActions { flex-direction: column; align-items: stretch; }
   .siteIntroActions a { justify-content: center; text-align: center; }
   .creatorHeader { align-items: start; flex-direction: column; }
@@ -549,6 +557,10 @@
   .nowLinks { flex-direction: column; align-items: stretch; }
   .nowLinks a { justify-content: center; text-align: center; }
   .footer { grid-template-columns: 1fr; align-items: start; }
+}
+
+@media (max-width: 340px) {
+  .contact > a { gap: 0.5rem; padding-inline: 1rem; font-size: 4vw; }
 }
 
 @media (prefers-reduced-motion: reduce) {

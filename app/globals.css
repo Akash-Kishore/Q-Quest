@@ -18,7 +18,7 @@ html {
 body {
   margin: 0;
   padding: 0;
-  min-width: 320px;
+  min-width: 280px;
   overflow-x: clip;
 }
 

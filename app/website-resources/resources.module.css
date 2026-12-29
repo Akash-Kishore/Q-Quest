@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 2rem;
-  padding: 1rem clamp(1.25rem, 4vw, 4.5rem);
+  padding: 1rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-right)) 1rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
 }
 
@@ -62,7 +62,7 @@
 .brand[data-pointer-active='true'] .brandLabel { color: var(--violet); }
 
 .navLinks { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2.75rem); }
-.navLinks a { color: inherit; font-weight: 700; text-decoration: none; transition: color 160ms ease; }
+.navLinks a { padding-block: 0.6rem; color: inherit; font-weight: 700; text-decoration: none; transition: color 160ms ease; }
 .navLinks a:hover { color: var(--violet); }
 
 .resource {
@@ -75,7 +75,7 @@
   align-items: flex-start;
   justify-content: center;
   overflow: hidden;
-  padding: clamp(5rem, 10vw, 10rem) clamp(1.25rem, 6vw, 7rem);
+  padding: clamp(5rem, 10vw, 10rem) max(clamp(1.25rem, 6vw, 7rem), env(safe-area-inset-right)) clamp(5rem, 10vw, 10rem) max(clamp(1.25rem, 6vw, 7rem), env(safe-area-inset-left));
   background: #e8e1eb;
 }
 
@@ -159,7 +159,7 @@
   grid-template-columns: 1fr auto auto;
   gap: 2rem;
   align-items: end;
-  padding: 2rem clamp(1.25rem, 4vw, 4.5rem);
+  padding: 2rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-right)) 2rem max(clamp(1.25rem, 4vw, 4.5rem), env(safe-area-inset-left));
   color: rgba(255,255,255,0.58);
   background: #0c080e;
   border-top: 1px solid rgba(255,255,255,0.14);
