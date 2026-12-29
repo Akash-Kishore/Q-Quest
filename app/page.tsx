@@ -362,6 +362,16 @@ export default function LandingPage() {
             }
         }
 
+        .landing-coords { margin-left: env(safe-area-inset-left); }
+
+        /* Phones held sideways: size the orb by height so it clears the header and footer text. */
+        @media (orientation: landscape) and (max-height: 600px) {
+            :root {
+                --hub-size: min(34vw, 55svh);
+                --orbit-size: min(68vw, 120svh);
+            }
+        }
+
         .landing-corner {
             position: fixed;
             bottom: max(1rem, env(safe-area-inset-bottom));
@@ -421,7 +431,7 @@ export default function LandingPage() {
           </div>
         </header>
         
-        <div className="fixed bottom-0 left-0 z-50 technical-overlay hidden sm:block p-10 lg:p-14">
+        <div className="landing-coords fixed bottom-0 left-0 z-50 technical-overlay hidden sm:block p-10 lg:p-14">
           <div id="coords-display">[40.7128° N, 74.0060° W]</div>
         </div>
         

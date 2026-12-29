@@ -14,21 +14,34 @@ import AtomLogo from '@/components/AtomLogo';
 import InteractiveBrand from '@/components/InteractiveBrand';
 import ThemeToggle from '@/components/ThemeToggle';
 import styles from './circuit.module.css';
-import { circuitPng, toQiskit, type SavedCircuit } from './circuit-export';
+import { circuitPng, toQiskit } from './circuit-export';
 import {
   GATES,
   GATE_MAP,
+  MAX_COLUMNS,
+  MAX_GATES,
+  MAX_QUBITS,
+  MAX_SHOTS,
   SAMPLE_CIRCUITS,
+  CircuitFormatError,
   basisLabel,
   blochCoordinates,
+  densityBlochCoordinates,
   formatComplex,
-  magnitudeSquared,
+  formatDegrees,
+  inTimeOrder,
+  parseDegrees,
+  parseShots,
+  qubitsChangedAfterMeasurement,
+  readCircuit,
+  sampleCounts,
   simulateCircuit,
   toQasm,
-  type Complex,
   type GateDefinition,
   type Matrix,
   type PlacedGate,
+  type SavedCircuit,
+  type Simulation,
 } from './quantum';
 
 type Circuit = { qubits: number; columns: number; gates: PlacedGate[] };
@@ -42,9 +55,6 @@ type GateTooltipState = {
 };
 
 const INITIAL_CIRCUIT: Circuit = { qubits: 2, columns: 8, gates: [] };
-const MAX_QUBITS = 5;
-const MAX_COLUMNS = 16;
-const MAX_GATES = 40;
 const GROUPS = ['Essentials', 'Phase', 'Rotations', 'Controlled', 'Interactions', 'Utility'] as const;
 const CONTROLLED_GATES = new Set(['cx', 'cz', 'cp', 'crx', 'cry', 'crz']);
 const TUTORIAL_STEPS = [
@@ -110,35 +120,44 @@ function createId() {
     : `${Date.now()}-${Math.random()}`;
 }
 
-function readCircuit(value: unknown): SavedCircuit {
-  if (!value || typeof value !== 'object') throw new Error('Invalid circuit');
-  const candidate = value as Partial<SavedCircuit>;
-  if (!Number.isInteger(candidate.qubits) || candidate.qubits! < 2 || candidate.qubits! > MAX_QUBITS ||
-      !Number.isInteger(candidate.columns) || candidate.columns! < 4 || candidate.columns! > MAX_COLUMNS ||
-      !Array.isArray(candidate.gates) || candidate.gates.length > MAX_GATES) throw new Error('Invalid circuit');
-  const occupied = new Set<string>();
-  for (const gate of candidate.gates) {
-    const definition = GATE_MAP.get(gate.gateId);
-    if (!definition || typeof gate.id !== 'string' || !Number.isInteger(gate.column) ||
-        gate.column < 0 || gate.column >= candidate.columns! ||
-        !Array.isArray(gate.targets) || gate.targets.length !== definition.arity ||
-        gate.targets.some((target) => !Number.isInteger(target) || target < 0 || target >= candidate.qubits!) ||
-        new Set(gate.targets).size !== gate.targets.length ||
-        (definition.parameter && (gate.parameter !== undefined && !Number.isFinite(gate.parameter)))) {
-      throw new Error('Invalid circuit');
-    }
-    for (const target of gate.targets) {
-      const slot = `${gate.column}:${target}`;
-      if (occupied.has(slot)) throw new Error('Invalid circuit');
-      occupied.add(slot);
-    }
-  }
-  return {
-    name: typeof candidate.name === 'string' ? candidate.name.trim().slice(0, 64) || 'Untitled circuit' : 'Untitled circuit',
-    qubits: candidate.qubits!,
-    columns: candidate.columns!,
-    gates: candidate.gates,
-  };
+const listQubits = (qubits: number[]) => qubits.map((qubit) => `q[${qubit}]`).join(', ');
+
+/** Keeps the text as typed, so "-", "22." or an empty field survive until they become a number. */
+function NumberField({ label, className, value, min, max, step, parse, onEdit, onEditStart }: {
+  label: string;
+  className?: string;
+  value: string;
+  min?: number;
+  max?: number;
+  step?: 'any';
+  parse: (text: string) => number | null;
+  onEdit: (value: number) => void;
+  onEditStart?: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className={className}>{label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={draft ?? value}
+        onFocus={onEditStart}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          const next = parse(event.target.value);
+          if (next !== null) onEdit(next);
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          setDraft(null);
+          onEditStart?.();
+        }}
+      />
+    </label>
+  );
 }
 
 function MatrixView({ matrix, label }: { matrix: Matrix; label: string }) {
@@ -168,8 +187,12 @@ function MatrixView({ matrix, label }: { matrix: Matrix; label: string }) {
   );
 }
 
-function BlochSphere({ state, qubit }: { state: Complex[]; qubit: number }) {
-  const coordinate = useMemo(() => blochCoordinates(state, qubit), [qubit, state]);
+function BlochSphere({ simulation, qubit }: { simulation: Simulation; qubit: number }) {
+  const coordinate = useMemo(() => simulation.density
+    ? densityBlochCoordinates(simulation.density, qubit)
+    : blochCoordinates(simulation.state, qubit), [qubit, simulation]);
+  // Offsets from the centre, in percent of the sphere. Y follows its drawn axis, 28° below X.
+  const offset = { x: coordinate.x * 35 + coordinate.y * 28, y: coordinate.y * 15 - coordinate.z * 35 };
   return (
     <div className={styles.blochWrap}>
       <div className={styles.blochSphere} aria-label={`Bloch sphere for qubit ${qubit}`}>
@@ -180,15 +203,15 @@ function BlochSphere({ state, qubit }: { state: Complex[]; qubit: number }) {
         <span className={`${styles.sphereRing} ${styles.ringTwo}`} />
         <span className={`${styles.sphereRing} ${styles.ringThree}`} />
         <span className={styles.stateVector} style={{
-          '--vector-angle': `${Math.atan2(-coordinate.z, coordinate.x || 0.00001)}rad`,
-          '--vector-length': `${Math.max(3, coordinate.length * 35)}%`,
+          '--vector-angle': `${Math.atan2(offset.y, offset.x)}rad`,
+          '--vector-length': `${Math.max(3, Math.hypot(offset.x, offset.y))}%`,
         } as CSSProperties} />
         <button
           type="button"
           className={styles.statePoint}
           style={{
-            '--point-x': `${50 + coordinate.x * 35 + coordinate.y * 8}%`,
-            '--point-y': `${50 - coordinate.z * 35 - coordinate.y * 5}%`,
+            '--point-x': `${50 + offset.x}%`,
+            '--point-y': `${50 + offset.y}%`,
             '--point-scale': `${0.82 + (coordinate.y + 1) * 0.12}`,
           } as CSSProperties}
           aria-label={`State coordinates X ${coordinate.x.toFixed(3)}, Y ${coordinate.y.toFixed(3)}, Z ${coordinate.z.toFixed(3)}`}
@@ -237,11 +260,14 @@ export default function CircuitComposer() {
   const [matrixInfoOpen, setMatrixInfoOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const limitCloseRef = useRef<HTMLButtonElement>(null);
+  const angleEditRef = useRef<Circuit | null>(null);
+  const nameBeforeRenameRef = useRef('');
 
   const simulation = useMemo(() => simulateCircuit(circuit.gates, circuit.qubits), [circuit]);
   const qasm = useMemo(() => toQasm(circuit.gates, circuit.qubits), [circuit]);
   const selectedGate = circuit.gates.find((gate) => gate.id === selectedGateId) ?? null;
   const selectedDefinition = GATE_MAP.get(selectedGate?.gateId ?? selectedTool) ?? GATES[0];
+  const changedAfterMeasurement = useMemo(() => qubitsChangedAfterMeasurement(circuit.gates), [circuit]);
   const activeStep = simulation.steps[Math.min(selectedStep, simulation.steps.length - 1)] ?? null;
 
   const showGateTooltip = useCallback((gate: GateDefinition, anchor: HTMLElement) => {
@@ -281,34 +307,42 @@ export default function CircuitComposer() {
     };
   }, []);
 
+  // Every circuit change goes through here. A half-placed pair or the inspected
+  // qubit may no longer exist, and run counts describe the previous circuit.
+  const showCircuit = useCallback((next: Circuit) => {
+    setCircuit(next);
+    setPendingPair(null);
+    setSphereQubit((current) => Math.min(current, next.qubits - 1));
+    setCounts({});
+  }, []);
+
   const commit = useCallback((next: Circuit, message?: string) => {
     setPast((history) => [...history.slice(-39), circuit]);
-    setCircuit(next);
+    showCircuit(next);
     setFuture([]);
     setLimitError(null);
     if (message) setToast(message);
-  }, [circuit]);
+  }, [circuit, showCircuit]);
 
   const undo = useCallback(() => {
     if (!past.length) return;
     const previous = past[past.length - 1];
     setPast(past.slice(0, -1));
     setFuture([circuit, ...future].slice(0, 40));
-    setCircuit(previous);
+    showCircuit(previous);
     setSelectedGateId(null);
-    setPendingPair(null);
     setToast('Undid last edit');
-  }, [circuit, future, past]);
+  }, [circuit, future, past, showCircuit]);
 
   const redo = useCallback(() => {
     if (!future.length) return;
     const next = future[0];
     setFuture(future.slice(1));
     setPast([...past, circuit].slice(-40));
-    setCircuit(next);
+    showCircuit(next);
     setSelectedGateId(null);
     setToast('Redid edit');
-  }, [circuit, future, past]);
+  }, [circuit, future, past, showCircuit]);
 
   const removeGate = useCallback((gateId: string) => {
     commit({ ...circuit, gates: circuit.gates.filter((gate) => gate.id !== gateId) }, 'Gate removed');
@@ -446,10 +480,9 @@ export default function CircuitComposer() {
         parameter: definition.defaultParameter,
       };
       commit({ ...circuit, gates: [...circuit.gates, gate] }, `${definition.label} connected`);
+      setSelectedStep(inTimeOrder([...circuit.gates, gate]).indexOf(gate));
       if (circuit.gates.length + 1 === MAX_GATES) setLimitError(`Gate limit reached: a circuit can contain up to ${MAX_GATES} gates.`);
       setSelectedGateId(gate.id);
-      setPendingPair(null);
-      setSelectedStep(simulation.steps.length);
       return;
     }
     if (isOccupied(column, [qubit])) return setToast('That time slot is occupied');
@@ -457,10 +490,20 @@ export default function CircuitComposer() {
       id: createId(), gateId, column, targets: [qubit], parameter: definition.defaultParameter,
     };
     commit({ ...circuit, gates: [...circuit.gates, gate] }, `${definition.label} added`);
+    setSelectedStep(inTimeOrder([...circuit.gates, gate]).indexOf(gate));
     if (circuit.gates.length + 1 === MAX_GATES) setLimitError(`Gate limit reached: a circuit can contain up to ${MAX_GATES} gates.`);
     setSelectedGateId(gate.id);
-    setPendingPair(null);
-    setSelectedStep(simulation.steps.length);
+  };
+
+  // Choosing the qubit that the gate's other end uses swaps the two ends.
+  const moveTarget = (targetIndex: number, qubit: number) => {
+    if (!selectedGate) return;
+    updateSelectedGate({
+      targets: selectedGate.targets.map((target, index) => {
+        if (index === targetIndex) return qubit;
+        return target === qubit ? selectedGate.targets[targetIndex] : target;
+      }),
+    });
   };
 
   const updateSelectedGate = (updates: Partial<PlacedGate>) => {
@@ -471,6 +514,19 @@ export default function CircuitComposer() {
       ...circuit,
       gates: circuit.gates.map((gate) => gate.id === selectedGate.id ? nextGate : gate),
     }, 'Gate updated');
+  };
+
+  // The circuit follows the angle as it is typed, but everything typed between
+  // focusing the field and leaving it (or pressing Enter) is one undo step.
+  const editAngle = (parameter: number) => {
+    if (!selectedGate || parameter === selectedGate.parameter) return;
+    const next = {
+      ...circuit,
+      gates: circuit.gates.map((gate) => gate.id === selectedGate.id ? { ...gate, parameter } : gate),
+    };
+    if (angleEditRef.current === circuit) showCircuit(next);
+    else commit(next, 'Gate updated');
+    angleEditRef.current = next;
   };
 
   const resizeQubits = (delta: number) => {
@@ -486,7 +542,6 @@ export default function CircuitComposer() {
       gates: circuit.gates.filter((gate) => gate.targets.every((target) => target < nextCount)),
     }, `${nextCount} qubits active`);
     if (nextCount === MAX_QUBITS) setLimitError(`Qubit limit reached: a circuit can contain up to ${MAX_QUBITS} qubits.`);
-    setSphereQubit((current) => Math.min(current, nextCount - 1));
     setSelectedGateId(null);
   };
 
@@ -501,14 +556,12 @@ export default function CircuitComposer() {
     setSphereQubit(0);
     setSelectedGateId(null);
     setSelectedStep(0);
-    setCounts({});
   };
 
   const clearCircuit = () => {
     commit({ ...circuit, gates: [] }, 'Circuit cleared');
     setSelectedGateId(null);
     setSelectedStep(0);
-    setCounts({});
   };
 
   const saveCircuit = async () => {
@@ -550,12 +603,10 @@ export default function CircuitComposer() {
       commit({ qubits: parsed.qubits, columns: parsed.columns, gates: parsed.gates }, 'Local circuit restored');
       setCircuitName(parsed.name);
       setSelectedGateId(null);
-      setPendingPair(null);
       setSphereQubit(0);
       setSelectedStep(0);
-      setCounts({});
-    } catch {
-      setToast('Saved circuit could not be read');
+    } catch (error) {
+      setToast(error instanceof CircuitFormatError ? `Not restored: ${error.message}` : 'Saved circuit could not be read');
     }
   };
 
@@ -566,36 +617,28 @@ export default function CircuitComposer() {
       commit({ qubits: next.qubits, columns: next.columns, gates: next.gates }, 'Circuit imported');
       setCircuitName(next.name || file.name.replace(/\.json$/i, '') || 'Imported circuit');
       setSelectedGateId(null);
-      setPendingPair(null);
       setSphereQubit(0);
       setSelectedStep(0);
-      setCounts({});
-    } catch {
-      setToast('That file is not a valid Q-Quest circuit');
+    } catch (error) {
+      setToast(error instanceof CircuitFormatError ? `Not imported: ${error.message}` : 'That file is not a valid Q-Quest circuit');
     } finally {
       if (importRef.current) importRef.current.value = '';
     }
   };
 
   const runShots = () => {
-    const shotCount = Number.isFinite(shots) ? Math.max(1, shots) : 1024;
-    const values = simulation.state.map(magnitudeSquared);
-    const nextCounts: Record<string, number> = {};
-    for (let shot = 0; shot < shotCount; shot += 1) {
-      const random = Math.random();
-      let cumulative = 0;
-      let outcome = values.length - 1;
-      for (let index = 0; index < values.length; index += 1) {
-        cumulative += values[index];
-        if (random <= cumulative) { outcome = index; break; }
-      }
-      const label = outcome.toString(2).padStart(circuit.qubits, '0');
-      nextCounts[label] = (nextCounts[label] ?? 0) + 1;
-    }
-    setShots(shotCount);
-    setCounts(nextCounts);
+    setCounts(sampleCounts(simulation.probabilities, shots));
     setResultTab('runs');
-    setToast(`${shotCount.toLocaleString()} local shots completed`);
+    setToast(`${shots.toLocaleString()} local shots completed`);
+  };
+
+  const copyQasm = async () => {
+    try {
+      await navigator.clipboard.writeText(qasm);
+      setToast('OpenQASM copied');
+    } catch {
+      setToast('Could not copy. Select the code and copy it by hand');
+    }
   };
 
   const finishRename = () => {
@@ -606,13 +649,14 @@ export default function CircuitComposer() {
   const filteredGates = GATES.filter((gate) =>
     `${gate.label} ${gate.symbol} ${gate.group}`.toLowerCase().includes(search.toLowerCase())
   );
-  const probabilities = simulation.state
-    .map((value, index) => ({
-      index, label: basisLabel(index, circuit.qubits), probability: magnitudeSquared(value),
-      amplitude: value, phase: Math.atan2(value.im, value.re),
+  const probabilities = simulation.probabilities
+    .map((probability, index) => ({
+      index, probability, label: basisLabel(index, circuit.qubits),
+      amplitude: simulation.density ? null : simulation.state[index],
     }))
     .filter((item) => item.probability > 0.000001)
     .sort((a, b) => b.probability - a.probability);
+  const totalCount = Object.values(counts).reduce((total, count) => total + count, 0);
 
   return (
     <main className={styles.shell} data-theme-root>
@@ -636,14 +680,17 @@ export default function CircuitComposer() {
               onBlur={finishRename}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') finishRename();
-                if (event.key === 'Escape') setIsRenaming(false);
+                if (event.key === 'Escape') {
+                  setCircuitName(nameBeforeRenameRef.current);
+                  setIsRenaming(false);
+                }
               }}
               maxLength={64}
               ref={(input) => input?.focus()}
               aria-label="Circuit name"
             />
           ) : (
-            <button type="button" className={styles.nameButton} onClick={() => setIsRenaming(true)} title="Rename circuit">
+            <button type="button" className={styles.nameButton} onClick={() => { nameBeforeRenameRef.current = circuitName; setIsRenaming(true); }} title="Rename circuit">
               {circuitName}<span aria-hidden="true">✎</span>
             </button>
           )}
@@ -682,7 +729,12 @@ export default function CircuitComposer() {
           <ThemeToggle className={styles.themeToggle} />
           <button type="button" onClick={undo} disabled={!past.length} aria-label="Undo">↶</button>
           <button type="button" onClick={redo} disabled={!future.length} aria-label="Redo">↷</button>
-          <button type="button" onClick={loadSavedCircuit}>Restore</button>
+          <button type="button" className={styles.restoreButton} onClick={loadSavedCircuit}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" />
+            </svg>
+            <span>Restore</span>
+          </button>
           <button type="button" className={styles.saveButton} onClick={saveCircuit} disabled={saving}>{saving ? 'Creating ZIP…' : 'Save ZIP'}</button>
         </div>
       </header>
@@ -857,13 +909,15 @@ export default function CircuitComposer() {
                   </select>
                 </label>
               </div>
-              <p className={styles.analysisCopy}>Reduced single-qubit state. Hover the point for exact coordinates.</p>
-              <BlochSphere state={simulation.state} qubit={sphereQubit} />
+              <p className={styles.analysisCopy}>{simulation.density
+                ? `Measured mid-circuit: ${listQubits(simulation.midCircuitQubits)}. This is the average over the possible results, so single amplitudes no longer apply.`
+                : 'Reduced single-qubit state. Hover the point for exact coordinates.'}</p>
+              <BlochSphere simulation={simulation} qubit={sphereQubit} />
               <div className={styles.probabilityList}>
                 {probabilities.slice(0, 4).map((item) => (
                   <div className={styles.probabilityRow} key={item.index}>
                     <span>{item.label}</span><div><i style={{ width: `${item.probability * 100}%` }} /></div>
-                    <strong>{(item.probability * 100).toFixed(1)}%</strong><code>{formatComplex(item.amplitude, 3)}</code>
+                    <strong>{(item.probability * 100).toFixed(1)}%</strong><code>{item.amplitude ? formatComplex(item.amplitude, 3) : 'mixed'}</code>
                   </div>
                 ))}
               </div>
@@ -882,14 +936,18 @@ export default function CircuitComposer() {
               </div>
               {activeStep && selectedStep < simulation.steps.length ? (
                 <>
-                  <p className={styles.matrixNote}>Step {selectedStep + 1}: {activeStep.definition.symbol} acts on {activeStep.gate.targets.map((target) => `q[${target}]`).join(' + ')}. The cumulative matrix includes every operation through this step.</p>
+                  <p className={styles.matrixNote}>Step {selectedStep + 1}: {activeStep.definition.symbol} acts on {activeStep.gate.targets.map((target) => `q[${target}]`).join(' + ')}. {activeStep.afterMidCircuitMeasurement
+                    ? 'The cumulative matrix includes every gate through this step, but no matrix can include the mid-circuit measurement.'
+                    : 'The cumulative matrix includes every operation through this step.'}</p>
                   {activeStep.localMatrix && <MatrixView matrix={activeStep.localMatrix} label="Gate matrix" />}
                   {activeStep.systemMatrix && <MatrixView matrix={activeStep.systemMatrix} label={`Expanded ${2 ** circuit.qubits}-state matrix`} />}
                   <MatrixView matrix={activeStep.cumulativeMatrix} label="Cumulative matrix" />
                 </>
               ) : (
                 <>
-                  <p className={styles.matrixNote}>The complete circuit transformation. Gates are multiplied in execution order, so the rightmost matrix acts first on the input state.</p>
+                  <p className={styles.matrixNote}>{simulation.midCircuitQubits.length
+                    ? 'The gates alone, multiplied in execution order. No single matrix can include a mid-circuit measurement, so this does not describe the whole circuit.'
+                    : 'The complete circuit transformation. Gates are multiplied in execution order, so the rightmost matrix acts first on the input state.'}</p>
                   <MatrixView matrix={simulation.finalMatrix} label="Final circuit matrix" />
                 </>
               )}
@@ -914,20 +972,25 @@ export default function CircuitComposer() {
                 </select>
               </label>
               {selectedGate.targets.map((target, targetIndex) => (
-                <label key={targetIndex}>{selectedGate.targets.length === 2 ? (targetIndex === 0 ? 'Control' : 'Target') : 'Qubit'}
-                  <select value={target} onChange={(event) => {
-                    const targets = [...selectedGate.targets];
-                    targets[targetIndex] = Number(event.target.value);
-                    if (new Set(targets).size === targets.length) updateSelectedGate({ targets });
-                  }}>
+                <label key={targetIndex}>{selectedGate.targets.length === 1 ? 'Qubit'
+                  : CONTROLLED_GATES.has(selectedGate.gateId) ? ['Control', 'Target'][targetIndex]
+                    : ['First qubit', 'Second qubit'][targetIndex]}
+                  <select value={target} onChange={(event) => moveTarget(targetIndex, Number(event.target.value))}>
                     {Array.from({ length: circuit.qubits }, (_, index) => <option key={index} value={index}>q[{index}]</option>)}
                   </select>
                 </label>
               ))}
               {selectedDefinition.parameter && (
-                <label className={styles.fullField}>Angle · degrees
-                  <input type="number" value={Math.round(((selectedGate.parameter ?? 0) * 180) / Math.PI)} onChange={(event) => updateSelectedGate({ parameter: (Number(event.target.value) * Math.PI) / 180 })} />
-                </label>
+                <NumberField
+                  key={selectedGate.id}
+                  label="Angle · degrees"
+                  className={styles.fullField}
+                  step="any"
+                  value={formatDegrees(selectedGate.parameter ?? 0)}
+                  parse={parseDegrees}
+                  onEdit={editAngle}
+                  onEditStart={() => { angleEditRef.current = null; }}
+                />
               )}
               <button type="button" className={styles.deleteGate} onClick={() => removeGate(selectedGate.id)}>Delete operation</button>
             </div>
@@ -944,19 +1007,22 @@ export default function CircuitComposer() {
             <div className={styles.resultPanel}>
               {resultTab === 'code' && (
                 <div className={styles.codeView}>
-                  <div><span>OPENQASM 3</span><button type="button" onClick={() => navigator.clipboard.writeText(qasm).then(() => setToast('OpenQASM copied'))}>Copy</button></div>
+                  <div><span>OPENQASM 3</span><button type="button" onClick={copyQasm}>Copy</button></div>
                   <pre>{qasm}</pre>
                 </div>
               )}
               {resultTab === 'runs' && (
                 <div className={styles.runsView}>
                   <div className={styles.shotControl}>
-                    <label>Shots<input type="number" min="1" max="100000" value={shots} onChange={(event) => setShots(Math.max(1, Math.min(100000, Number(event.target.value))))} /></label>
+                    <NumberField label="Shots" min={1} max={MAX_SHOTS} value={String(shots)} parse={parseShots} onEdit={setShots} />
                     <button type="button" onClick={runShots}>Run again</button>
                   </div>
+                  {changedAfterMeasurement.length > 0 && (
+                    <p className={styles.analysisCopy}>{listQubits(changedAfterMeasurement)} can change after being measured. These counts show the final value, not the one a real device records at the measurement.</p>
+                  )}
                   {Object.keys(counts).length ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([outcome, count]) => (
                     <div className={styles.countRow} key={outcome}>
-                      <code>|{outcome}⟩</code><div><i style={{ width: `${(count / shots) * 100}%` }} /></div><strong>{count}</strong>
+                      <code>|{outcome}⟩</code><div><i style={{ width: `${(count / totalCount) * 100}%` }} /></div><strong>{count}</strong>
                     </div>
                   )) : <p className={styles.emptyState}>Run the circuit to sample measurement outcomes.</p>}
                 </div>
@@ -976,7 +1042,9 @@ export default function CircuitComposer() {
           <strong>{gateTooltip.gate.label}</strong>
           <span>{gateTooltip.gate.description}</span>
           <em>
-            {gateTooltip.gate.arity} QUBIT · {2 ** gateTooltip.gate.arity} × {2 ** gateTooltip.gate.arity} MATRIX
+            {gateTooltip.gate.arity} QUBIT · {gateTooltip.gate.kind
+              ? 'NO MATRIX'
+              : `${2 ** gateTooltip.gate.arity} × ${2 ** gateTooltip.gate.arity} MATRIX`}
           </em>
         </div>,
         document.body

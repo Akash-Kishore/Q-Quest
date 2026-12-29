@@ -1,6 +1,5 @@
-import { GATE_MAP, type PlacedGate } from './quantum';
+import { GATE_MAP, type SavedCircuit } from './quantum';
 
-export type SavedCircuit = { name: string; qubits: number; columns: number; gates: PlacedGate[] };
 const CONTROLLED_GATES = new Set(['cx', 'cz', 'cp', 'crx', 'cry', 'crz']);
 
 export function toQiskit(circuit: SavedCircuit) {
