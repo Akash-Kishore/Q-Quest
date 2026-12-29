@@ -292,11 +292,12 @@ export default function CircuitComposer() {
     };
   }, []);
 
-  // Every circuit change goes through here. A half-placed pair may point at a
-  // qubit that no longer exists, and run counts describe the previous circuit.
+  // Every circuit change goes through here. A half-placed pair or the inspected
+  // qubit may no longer exist, and run counts describe the previous circuit.
   const showCircuit = useCallback((next: Circuit) => {
     setCircuit(next);
     setPendingPair(null);
+    setSphereQubit((current) => Math.min(current, next.qubits - 1));
     setCounts({});
   }, []);
 
@@ -515,7 +516,6 @@ export default function CircuitComposer() {
       gates: circuit.gates.filter((gate) => gate.targets.every((target) => target < nextCount)),
     }, `${nextCount} qubits active`);
     if (nextCount === MAX_QUBITS) setLimitError(`Qubit limit reached: a circuit can contain up to ${MAX_QUBITS} qubits.`);
-    setSphereQubit((current) => Math.min(current, nextCount - 1));
     setSelectedGateId(null);
   };
 
